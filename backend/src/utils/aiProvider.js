@@ -79,7 +79,6 @@ async function callOpenAICompat(url, apiKey, model, systemPrompt, userPrompt) {
  */
 export async function generateAIText(systemPrompt, userPrompt) {
   const providers = [
-    () => callGemini(systemPrompt, userPrompt),
     () =>
       callOpenAICompat(
         GROQ_API_URL,
@@ -88,6 +87,7 @@ export async function generateAIText(systemPrompt, userPrompt) {
         systemPrompt,
         userPrompt
       ),
+    () => callGemini(systemPrompt, userPrompt),
     ...OPENROUTER_MODELS.map((model) => () =>
       callOpenAICompat(
         OPENROUTER_API_URL,
