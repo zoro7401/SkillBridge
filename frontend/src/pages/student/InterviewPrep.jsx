@@ -1,4 +1,8 @@
 import { useEffect, useState, useRef } from "react";
+import DashboardLayout from "../../components/layout/DashboardLayout";
+import LoadingState from "../../components/common/LoadingState";
+import ProgressBar from "../../components/common/ProgressBar";
+import { Microphone, MicrophoneSlash, WarningCircle, ArrowLeft, ArrowRight } from "@phosphor-icons/react";
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || "http://localhost:5000/api";
@@ -12,6 +16,12 @@ const getSpeechRecognition = () =>
   typeof window !== "undefined"
     ? window.SpeechRecognition || window.webkitSpeechRecognition || null
     : null;
+
+const formatRoleTitle = (role = "") =>
+  String(role)
+    .replace(/[-_]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
 
 export default function InterviewPrep() {
   const [resumes, setResumes] = useState([]);
@@ -242,7 +252,11 @@ export default function InterviewPrep() {
   };
 
   if (loading) {
-    return <div className="p-6 text-sm text-gray-600">Loading interview prep...</div>;
+    return (
+      <DashboardLayout>
+        <LoadingState label="Loading interview prep…" />
+      </DashboardLayout>
+    );
   }
 
   if (session?.status === "completed") {
@@ -253,53 +267,76 @@ export default function InterviewPrep() {
         : "N/A";
 
     return (
-      <div className="max-w-4xl mx-auto p-6 space-y-6">
-        <div className="bg-white rounded-xl border border-gray-200 p-6 flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">Interview Completed</h1>
-            <p className="text-sm text-gray-600 mt-1">
-              Role: <span className="font-semibold">{session.target_role}</span> — Average Score:{" "}
-              <span className="font-semibold text-indigo-600">{avg} / 10</span>
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setSession(null);
-              setQuestions([]);
-              setAnswerDraft("");
-            }}
-            className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700"
-          >
-            Start New Interview
-          </button>
-        </div>
+      <DashboardLayout>
+        <header className="mb-8 border-b border-hairline pb-6">
+          <h1 className="font-geist text-3xl text-ink tracking-tight mb-1">
+            Interview Report
+          </h1>
+          <p className="text-muted">
+            Detailed feedback and model answers for {formatRoleTitle(session.target_role)}.
+          </p>
+        </header>
 
-        <div className="space-y-4">
-          {questions.map((q, idx) => (
-            <div key={q.id} className="bg-white rounded-xl border border-gray-200 p-5 space-y-2">
-              <div className="flex justify-between items-start gap-4">
-                <p className="text-sm font-semibold text-gray-900">
-                  {idx + 1}. {q.question_text}
-                </p>
-                {typeof q.score === "number" && (
-                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700">
-                    {q.score}/10
-                  </span>
-                )}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-4">
+            <div className="bg-bone border border-hairline rounded-xl p-8 flex flex-col items-center text-center">
+              <h2 className="text-xs uppercase tracking-wide text-muted mb-3">
+                Average Score
+              </h2>
+              <div className="font-editorial text-4xl text-ink tracking-tight mb-2">
+                {avg === "N/A" ? "N/A" : `${avg}/10`}
               </div>
-              <p className="text-xs text-gray-600">
-                <span className="font-medium">Your Answer:</span> {q.answer_text || "(Skipped)"}
+              <p className="text-sm text-charcoal">
+                {scored.length} of {questions.length} questions evaluated.
               </p>
-              {q.feedback_json?.model_answer && (
-                <p className="text-xs text-emerald-700 bg-emerald-50 p-2.5 rounded-lg">
-                  <span className="font-medium">Model Answer:</span> {q.feedback_json.model_answer}
-                </p>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSession(null);
+                  setQuestions([]);
+                  setAnswerDraft("");
+                }}
+                className="mt-6 w-full bg-ink text-ink-contrast text-sm px-4 py-2.5 rounded-md hover:bg-ink-hover active:scale-[0.98] transition-all"
+              >
+                Start New Interview
+              </button>
             </div>
-          ))}
+          </div>
+
+          <div className="lg:col-span-8 flex flex-col gap-4">
+            {questions.map((q, idx) => (
+              <section key={q.id} className="bg-bone border border-hairline rounded-xl p-6 space-y-3">
+                <div className="flex justify-between items-start gap-4">
+                  <p className="text-sm font-medium text-ink">
+                    {idx + 1}. {q.question_text}
+                  </p>
+                  {typeof q.score === "number" && (
+                    <span className="px-2.5 py-1 rounded-full text-xs bg-canvas border border-hairline text-ink shrink-0">
+                      {q.score}/10
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-charcoal">
+                  <span className="font-medium text-ink">Your Answer:</span>{" "}
+                  {q.answer_text || "(Skipped)"}
+                </p>
+                {q.feedback_json?.model_answer && (
+                  <p className="text-xs text-pastel-green-ink bg-pastel-green p-3 rounded-lg">
+                    <span className="font-medium">Model Answer:</span>{" "}
+                    {q.feedback_json.model_answer}
+                  </p>
+                )}
+                {q.feedback_json?.tips?.length > 0 && (
+                  <p className="text-xs text-muted">
+                    <span className="font-medium text-ink">Tips:</span>{" "}
+                    {q.feedback_json.tips.join(" • ")}
+                  </p>
+                )}
+              </section>
+            ))}
+          </div>
         </div>
-      </div>
+      </DashboardLayout>
     );
   }
 
@@ -308,133 +345,144 @@ export default function InterviewPrep() {
     const progressPct = Math.round(((currentIndex + 1) / questions.length) * 100);
 
     return (
-      <div className="max-w-3xl mx-auto p-6 space-y-6">
-        <div className="flex items-center justify-between">
+      <DashboardLayout>
+        <header className="mb-8 border-b border-hairline pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <h1 className="text-xl font-bold text-gray-900">
-              Mock Interview: {session.target_role}
+            <h1 className="font-geist text-3xl text-ink tracking-tight mb-1">
+              {formatRoleTitle(session.target_role)} Interview
             </h1>
-            <p className="text-xs text-gray-500">
+            <p className="text-muted">
               Question {currentIndex + 1} of {questions.length}
             </p>
           </div>
           <div className="flex gap-2">
-            <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 capitalize">
+            <span className="px-2.5 py-1 rounded-full text-xs bg-bone border border-hairline text-ink capitalize">
               {q.question_type}
             </span>
-            <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 capitalize">
+            <span className="px-2.5 py-1 rounded-full text-xs bg-bone border border-hairline text-muted capitalize">
               {q.difficulty}
             </span>
           </div>
-        </div>
+        </header>
 
-        <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
-          <div className="h-full bg-indigo-600 transition-all" style={{ width: `${progressPct}%` }} />
+        <div className="mb-6">
+          <ProgressBar percent={progressPct} />
         </div>
 
         {error && (
-          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 flex items-center justify-between">
-            <span>{error}</span>
+          <div className="mb-6 p-4 rounded-xl bg-pastel-red border border-hairline text-sm text-pastel-red-ink flex items-center justify-between gap-4">
+            <span className="flex items-center gap-2">
+              <WarningCircle size={18} className="shrink-0" />
+              {error}
+            </span>
             <button
               type="button"
               onClick={handleFinishAndScore}
-              className="ml-3 px-3 py-1 rounded bg-red-600 text-white text-xs font-medium"
+              className="px-3 py-1.5 rounded-md bg-ink text-ink-contrast text-xs hover:bg-ink-hover shrink-0"
             >
               Retry
             </button>
           </div>
         )}
 
-        <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
-          <p className="text-base font-medium text-gray-900">{q.question_text}</p>
+        <section className="bg-bone border border-hairline rounded-xl p-6 space-y-4 mb-6">
+          <p className="text-base font-medium text-ink">{q.question_text}</p>
           <textarea
             rows={6}
             maxLength={5000}
             value={answerDraft}
             onChange={(e) => setAnswerDraft(e.target.value)}
-            placeholder="Type your answer here (max 5000 characters)..."
-            className="w-full rounded-lg border border-gray-300 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            placeholder="Type your answer here (max 5000 characters)…"
+            className="w-full rounded-md border border-hairline bg-canvas p-3 text-sm text-ink focus:outline-none focus:ring-1 focus:ring-ink"
           />
-          <div className="flex items-center justify-between text-xs text-gray-500">
+          <div className="flex items-center justify-between text-xs text-muted">
             <span>{answerDraft.length} / 5000</span>
             {speechSupported && (
               <button
                 type="button"
                 onClick={toggleVoiceInput}
-                className={`px-3 py-1.5 rounded-lg border text-xs font-medium ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs transition-colors ${
                   listening
-                    ? "bg-rose-50 border-rose-300 text-rose-700"
-                    : "bg-gray-50 border-gray-300 text-gray-700 hover:bg-gray-100"
+                    ? "bg-pastel-red border-hairline text-pastel-red-ink"
+                    : "bg-canvas border-hairline text-ink hover:bg-bone"
                 }`}
               >
+                {listening ? <MicrophoneSlash size={14} /> : <Microphone size={14} />}
                 {listening ? "Stop Mic" : "Voice Input"}
               </button>
             )}
           </div>
-        </div>
+        </section>
 
         <div className="flex items-center justify-between">
           <button
             type="button"
             onClick={handlePrev}
             disabled={currentIndex === 0 || submitting}
-            className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 border border-hairline bg-bone text-ink text-sm px-4 py-2.5 rounded-md hover:bg-canvas transition-all disabled:opacity-50"
           >
+            <ArrowLeft size={16} />
             Previous
           </button>
 
-          <div className="flex gap-3">
-            {currentIndex < questions.length - 1 ? (
-              <button
-                type="button"
-                onClick={handleNext}
-                disabled={submitting}
-                className="px-5 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
-              >
-                {submitting ? "Saving..." : "Save & Next"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleFinishAndScore}
-                disabled={submitting}
-                className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
-              >
-                {submitting ? "Scoring..." : "Finish & Score"}
-              </button>
-            )}
-          </div>
+          {currentIndex < questions.length - 1 ? (
+            <button
+              type="button"
+              onClick={handleNext}
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 bg-ink text-ink-contrast text-sm px-4 py-2.5 rounded-md hover:bg-ink-hover active:scale-[0.98] transition-all disabled:opacity-50"
+            >
+              {submitting ? "Saving…" : "Save & Next"}
+              <ArrowRight size={16} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleFinishAndScore}
+              disabled={submitting}
+              className="bg-ink text-ink-contrast text-sm px-4 py-2.5 rounded-md hover:bg-ink-hover active:scale-[0.98] transition-all disabled:opacity-50"
+            >
+              {submitting ? "Evaluating…" : "Finish & Score"}
+            </button>
+          )}
         </div>
-      </div>
+      </DashboardLayout>
     );
   }
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">AI Interview Prep</h1>
-        <p className="text-sm text-gray-600 mt-1">
-          Select an analyzed resume and target role to generate a tailored mock interview.
+    <DashboardLayout>
+      <header className="mb-8 border-b border-hairline pb-6">
+        <h1 className="font-geist text-3xl text-ink tracking-tight mb-1">Interview Prep</h1>
+        <p className="text-muted">
+          Select an analyzed resume and target role to practice with tailored mock questions.
         </p>
-      </div>
+      </header>
 
       {error && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
-          {error}
+        <div className="mb-6 flex items-start gap-2.5 bg-pastel-red border border-hairline rounded-xl p-4 text-sm text-pastel-red-ink">
+          <WarningCircle size={18} className="shrink-0 mt-0.5" />
+          <span>{error}</span>
         </div>
       )}
 
       <form
         onSubmit={handleStart}
-        className="bg-white rounded-xl border border-gray-200 p-6 space-y-4"
+        className="bg-bone border border-hairline rounded-xl p-6 space-y-5 mb-8"
       >
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Select Resume</label>
+          <label
+            htmlFor="resume-select"
+            className="block text-xs uppercase tracking-wide text-muted mb-2"
+          >
+            Select Resume
+          </label>
           <select
+            id="resume-select"
             value={selectedResumeId}
             onChange={(e) => setSelectedResumeId(e.target.value)}
             required
-            className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
+            className="w-full md:w-96 border border-hairline rounded-md px-4 py-2.5 text-sm text-ink bg-canvas focus:outline-none focus:ring-1 focus:ring-ink"
           >
             {resumes.length === 0 && <option value="">No resumes uploaded yet</option>}
             {resumes.map((r) => (
@@ -447,65 +495,72 @@ export default function InterviewPrep() {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Target Role</label>
+          <label
+            htmlFor="interview-target-role"
+            className="block text-xs uppercase tracking-wide text-muted mb-2"
+          >
+            Target Role
+          </label>
           <input
+            id="interview-target-role"
             type="text"
             value={targetRole}
             onChange={(e) => setTargetRole(e.target.value)}
-            placeholder="e.g. Full Stack Developer, Data Analyst"
+            placeholder="e.g. Full Stack Developer, AI Engineer"
             required
-            className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
+            className="w-full md:w-96 border border-hairline rounded-md px-4 py-2.5 text-sm text-ink bg-canvas focus:outline-none focus:ring-1 focus:ring-ink"
           />
         </div>
 
         <button
           type="submit"
           disabled={submitting || !selectedResumeId || !targetRole.trim()}
-          className="px-5 py-2.5 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
+          className="bg-ink text-ink-contrast text-sm px-4 py-2.5 rounded-md hover:bg-ink-hover active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {submitting ? "Generating Questions..." : "Start Interview"}
+          {submitting ? "Generating Questions…" : "Start Interview"}
         </button>
       </form>
 
-      {/* History & Progress Chart */}
       {history.length > 0 && (
-        <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-gray-900">Interview History & Progress</h2>
-          <div className="flex items-end gap-3 h-28 border-b border-gray-200 pb-2">
+        <section className="bg-bone border border-hairline rounded-xl p-6 space-y-5 mb-8">
+          <h2 className="text-base font-medium text-ink">Interview History & Progress</h2>
+          <div className="flex items-end gap-3 h-28 border-b border-hairline pb-2">
             {history
               .slice(0, 10)
               .reverse()
               .map((h) => (
                 <div key={h.id} className="flex-1 flex flex-col items-center gap-1">
                   <div
-                    className="w-full max-w-[32px] bg-indigo-500 rounded-t"
+                    className="w-full max-w-[32px] bg-ink rounded-t"
                     style={{ height: `${Math.max((h.avgScore ?? 0) * 10, 8)}%` }}
-                    title={`${h.target_role}: ${h.avgScore ?? "N/A"}/10`}
+                    title={`${formatRoleTitle(h.target_role)}: ${h.avgScore ?? "N/A"}/10`}
                   />
-                  <span className="text-[10px] text-gray-500">
+                  <span className="text-[10px] text-muted">
                     {h.avgScore !== null ? `${h.avgScore}` : "-"}
                   </span>
                 </div>
               ))}
           </div>
 
-          <div className="divide-y divide-gray-100">
+          <div className="divide-y divide-hairline">
             {history.map((h) => (
-              <div key={h.id} className="py-3 flex items-center justify-between">
+              <div key={h.id} className="py-3 flex items-center justify-between gap-4">
                 <div>
-                  <p className="text-sm font-medium text-gray-900">{h.target_role}</p>
-                  <p className="text-xs text-gray-500">
+                  <p className="text-sm font-medium text-ink">
+                    {formatRoleTitle(h.target_role)}
+                  </p>
+                  <p className="text-xs text-muted">
                     {new Date(h.created_at).toLocaleDateString()} • {h.status}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-sm font-semibold text-indigo-600">
+                <div className="flex items-center gap-4">
+                  <span className="font-editorial text-lg text-ink">
                     {h.avgScore !== null ? `${h.avgScore}/10` : "Unscored"}
                   </span>
                   <button
                     type="button"
                     onClick={() => openHistoryDetail(h.id)}
-                    className="text-xs font-medium text-indigo-600 hover:underline"
+                    className="text-xs text-ink hover:underline"
                   >
                     View Details
                   </button>
@@ -513,42 +568,42 @@ export default function InterviewPrep() {
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
       {selectedHistorySession && (
-        <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
+        <section className="bg-bone border border-hairline rounded-xl p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-gray-900">
-              Session Details: {selectedHistorySession.session?.target_role}
+            <h3 className="text-base font-medium text-ink">
+              Session Details: {formatRoleTitle(selectedHistorySession.session?.target_role)}
             </h3>
             <button
               type="button"
               onClick={() => setSelectedHistorySession(null)}
-              className="text-xs text-gray-500 hover:text-gray-800"
+              className="text-xs text-muted hover:text-ink"
             >
               Close
             </button>
           </div>
           <div className="space-y-3">
             {(selectedHistorySession.questions ?? []).map((q, idx) => (
-              <div key={q.id} className="p-3 rounded-lg bg-gray-50 space-y-1">
-                <p className="text-sm font-medium text-gray-900">
+              <div key={q.id} className="p-4 rounded-lg bg-canvas border border-hairline space-y-1.5">
+                <p className="text-sm font-medium text-ink">
                   {idx + 1}. {q.question_text}
                 </p>
-                <p className="text-xs text-gray-600">
+                <p className="text-xs text-charcoal">
                   Answer: {q.answer_text || "(Skipped)"}
                 </p>
                 {q.feedback_json?.tips?.length > 0 && (
-                  <p className="text-xs text-indigo-700">
+                  <p className="text-xs text-muted">
                     Tips: {q.feedback_json.tips.join(" • ")}
                   </p>
                 )}
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
-    </div>
+    </DashboardLayout>
   );
 }
