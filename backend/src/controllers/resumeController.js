@@ -6,7 +6,7 @@ import { resolveUserId } from "../utils/resolveUserId.js";
 import { generateAIText } from "../utils/aiProvider.js";
 
 const require = createRequire(import.meta.url);
-const pdfParse = require("pdf-parse");
+const { PDFParse } = require("pdf-parse");
 
 const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
@@ -38,7 +38,8 @@ export const uploadResume = async (req, res) => {
     // Parse text before uploading so scanned/empty files are rejected early
     let parsedText = "";
     if (ext === ".pdf") {
-      const pdfData = await pdfParse(req.file.buffer);
+      const parser = new PDFParse({ data: req.file.buffer });
+      const pdfData = await parser.getText();
       parsedText = (pdfData.text || "").trim();
     } else if (ext === ".docx") {
       const docxResult = await mammoth.extractRawText({ buffer: req.file.buffer });
