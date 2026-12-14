@@ -12,14 +12,26 @@ export function useProctoring() {
   const landmarkerRef = useRef(null);
   const rafRef = useRef(null);
   const activeRef = useRef(false);
+  const sessionRef = useRef(0);
 
   const [permissionStatus, setPermissionStatus] = useState("idle"); // idle | requesting | granted | denied
+  const [monitoringReady, setMonitoringReady] = useState(false);
   const [faceCount, setFaceCount] = useState(0);
   const [facePresent, setFacePresent] = useState(false);
   const [error, setError] = useState("");
 
+  const setVideoElement = useCallback((element) => {
+    videoRef.current = element;
+    if (element && streamRef.current && element.srcObject !== streamRef.current) {
+      element.srcObject = streamRef.current;
+      element.play().catch((error) => console.error("Could not resume camera preview:", error));
+    }
+  }, []);
+
   const stop = useCallback(() => {
+    sessionRef.current += 1;
     activeRef.current = false;
+    setMonitoringReady(false);
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     landmarkerRef.current?.close?.();
@@ -34,7 +46,8 @@ export function useProctoring() {
   }, []);
 
   const start = useCallback(async () => {
-    if (activeRef.current) return;
+    if (activeRef.current) return true;
+    const sessionId = ++sessionRef.current;
     setError("");
     setPermissionStatus("requesting");
 
@@ -44,12 +57,18 @@ export function useProctoring() {
         audio: false,
       });
 
+      if (sessionId !== sessionRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return false;
+      }
       streamRef.current = stream;
       setPermissionStatus("granted");
 
       const videoTrack = stream.getVideoTracks()[0];
       if (videoTrack) {
         videoTrack.onended = () => {
+          if (sessionId !== sessionRef.current) return;
+          setMonitoringReady(false);
           setPermissionStatus("lost");
           setError("Camera stream lost or unplugged. Please reconnect your camera.");
           setFacePresent(false);
@@ -63,13 +82,24 @@ export function useProctoring() {
       }
 
       const vision = await FilesetResolver.forVisionTasks(WASM_URL);
-      landmarkerRef.current = await FaceLandmarker.createFromOptions(vision, {
+      if (sessionId !== sessionRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return false;
+      }
+      const landmarker = await FaceLandmarker.createFromOptions(vision, {
         baseOptions: { modelAssetPath: MODEL_URL },
         runningMode: "VIDEO",
         numFaces: 3,
       });
+      if (sessionId !== sessionRef.current) {
+        landmarker.close?.();
+        stream.getTracks().forEach((track) => track.stop());
+        return false;
+      }
+      landmarkerRef.current = landmarker;
 
       activeRef.current = true;
+      setMonitoringReady(true);
       let lastChecked = 0;
 
       const detect = (now) => {
@@ -90,10 +120,14 @@ export function useProctoring() {
       };
 
       rafRef.current = requestAnimationFrame(detect);
+      return true;
     } catch (err) {
+      if (sessionId !== sessionRef.current) return false;
+      setMonitoringReady(false);
       setPermissionStatus("denied");
       setError(err?.message || "Camera permission denied or unavailable.");
       stop();
+      return false;
     }
   }, [stop]);
 
@@ -104,8 +138,9 @@ export function useProctoring() {
   }, [stop]);
 
   return {
-    videoRef,
+    videoRef: setVideoElement,
     permissionStatus,
+    monitoringReady,
     faceCount,
     facePresent,
     error,

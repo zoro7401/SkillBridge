@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import LoadingState from "../../components/common/LoadingState";
 import { ClockCounterClockwise } from "@phosphor-icons/react";
 import { getAssessmentQuestions, getStoredSkillProfileOrDemo } from "../../services/assessmentService";
+import { useProctoring } from "../../hooks/useProctoring";
 
 const QUEUE_STORAGE_KEY = "dynamicTestQueue";
 
@@ -22,9 +23,17 @@ export default function SkillAssessment() {
   const [showRetakeWarning, setShowRetakeWarning] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [agreedToRules, setAgreedToRules] = useState(false);
-  const [cameraAccess, setCameraAccess] = useState("idle");
-  const cameraStreamRef = useRef(null);
-  const cameraPreviewRef = useRef(null);
+  const {
+    videoRef: cameraPreviewRef,
+    permissionStatus: cameraAccess,
+    monitoringReady,
+    faceCount,
+    facePresent,
+    error: cameraError,
+    start: startCamera,
+    stop: stopCamera,
+  } = useProctoring();
+  const cameraReady = monitoringReady && facePresent && faceCount === 1;
 
   useEffect(() => {
     // getAssessmentQuestions() only supplies the skill picker's sections/list
@@ -44,38 +53,11 @@ export default function SkillAssessment() {
   useEffect(() => {
     if (!showRules) return undefined;
 
-    let cancelled = false;
-    const requestCameraAccess = async () => {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraAccess("denied");
-        return;
-      }
-      try {
-        setCameraAccess("loading");
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
-        if (cancelled) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        cameraStreamRef.current = stream;
-        if (cameraPreviewRef.current) {
-          cameraPreviewRef.current.srcObject = stream;
-          await cameraPreviewRef.current.play();
-        }
-        setCameraAccess("granted");
-      } catch {
-        setCameraAccess("denied");
-      }
-    };
-
-    requestCameraAccess();
+    startCamera();
     return () => {
-      cancelled = true;
-      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
-      cameraStreamRef.current = null;
-      if (cameraPreviewRef.current) cameraPreviewRef.current.srcObject = null;
+      stopCamera();
     };
-  }, [showRules]);
+  }, [showRules, startCamera, stopCamera]);
 
   if (!questions || previousCompletedAt === undefined) {
     return (
@@ -177,7 +159,7 @@ export default function SkillAssessment() {
   };
 
   const startSkillTests = () => {
-    if (!agreedToRules) return;
+    if (!agreedToRules || !cameraReady) return;
     sessionStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(selectedSkills));
     navigate("/skill-tests/dynamic/run", { state: { selectedSkills } });
   };
@@ -210,14 +192,24 @@ export default function SkillAssessment() {
               <p className="text-xs text-muted mt-1">
                   {cameraAccess === "loading"
                     ? "Requesting camera permission…"
-                    : cameraAccess === "granted"
-                    ? "Camera connected. Face and approximate eye-direction monitoring will run during the test."
-                    : cameraAccess === "denied"
-                    ? "Camera access was denied. Allow it in your browser settings, then reload this page."
-                    : "Allow camera access to continue."}
+                    : cameraAccess === "requesting"
+                    ? "Requesting camera permission…"
+                    : cameraAccess === "denied" || cameraAccess === "lost"
+                    ? cameraError || "Camera access is unavailable. Check your browser settings and try again."
+                    : !monitoringReady
+                    ? cameraAccess === "granted"
+                      ? "Preparing camera monitoring…"
+                      : "Allow camera access to continue."
+                    : faceCount > 1
+                    ? "Multiple faces detected. Make sure only your face is visible."
+                    : facePresent
+                    ? "Face detected. Camera monitoring is ready."
+                    : "No face detected. Position your face in the camera preview."}
               </p>
             </div>
-            {cameraAccess === "granted" && <span className="text-xs font-medium text-pastel-green-ink">Ready</span>}
+            <span className={`text-xs font-medium ${cameraReady ? "text-pastel-green-ink" : "text-pastel-red-ink"}`}>
+              {cameraReady ? "Ready" : "Not ready"}
+            </span>
           </div>
 
           <p className="text-sm text-muted mt-6">
@@ -245,7 +237,7 @@ export default function SkillAssessment() {
             <button
               type="button"
               onClick={startSkillTests}
-              disabled={!agreedToRules || cameraAccess !== "granted"}
+              disabled={!agreedToRules || !cameraReady}
               className="px-4 py-2 bg-ink text-ink-contrast rounded-md text-sm hover:bg-ink-hover active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Agree and Start Test

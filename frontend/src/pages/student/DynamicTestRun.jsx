@@ -5,7 +5,7 @@ import LoadingState from "../../components/common/LoadingState";
 import EmptyState from "../../components/common/EmptyState";
 import QuestionCard from "../../components/common/QuestionCard";
 import TestNavigatorSidebar from "../../components/common/TestNavigatorSidebar";
-import { ArrowLeft, ArrowRight, ClockCountdown, SealWarning, Warning, ArrowsOutSimple } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowRight, ClockCountdown, SealWarning, Warning, ArrowsOutSimple, VideoCamera } from "@phosphor-icons/react";
 import { getDynamicTestForAttempt, submitDynamicSkillTest } from "../../services/skillTestService";
 import { useExamProctoring } from "../../hooks/useExamProctoring";
 import useCameraProctoring from "../../hooks/useCameraProctoring";
@@ -56,6 +56,7 @@ export default function DynamicTestRun() {
   const [timeRemaining, setTimeRemaining] = useState(0);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);
   const [autoSubmitting, setAutoSubmitting] = useState(false);
+  const [cameraRetryKey, setCameraRetryKey] = useState(0);
   // Deliberately leaving the test (Exit button, or a successful submit) sets
   // this immediately, synchronously before any navigation/fullscreen-exit
   // side effect runs — exitFullscreen()'s fullscreenchange event fires
@@ -83,6 +84,7 @@ export default function DynamicTestRun() {
   });
   const camera = useCameraProctoring({
     active: Boolean(items) && items.length > 0 && !submitting && !leavingDeliberately,
+    retryKey: cameraRetryKey,
     onViolation: (reason) => proctoring.registerViolation(reason),
   });
 
@@ -116,7 +118,7 @@ export default function DynamicTestRun() {
   // reset between skills — ticks every second and auto-submits everything
   // answered so far across every skill the moment it hits zero.
   useEffect(() => {
-    if (!items) return;
+    if (!items || camera.status !== "active" || !camera.faceDetected || submitting) return;
     const interval = setInterval(() => {
       setTimeRemaining((prev) => {
         if (prev <= 1) {
@@ -128,7 +130,7 @@ export default function DynamicTestRun() {
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [items]);
+  }, [camera.faceDetected, camera.status, items, submitting]);
 
   if (items === undefined) {
     return (
@@ -155,6 +157,60 @@ export default function DynamicTestRun() {
             navigate("/skill-tests");
           }}
         />
+      </DashboardLayout>
+    );
+  }
+
+  if ((camera.status !== "active" || !camera.faceDetected) && !submitting && !leavingDeliberately) {
+    return (
+      <DashboardLayout hideSidebar>
+        <video
+          ref={camera.videoRef}
+          autoPlay
+          muted
+          playsInline
+          className="fixed bottom-6 right-6 z-[60] w-48 aspect-video rounded-lg border border-white/50 bg-ink object-cover shadow-xl"
+        />
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/80 p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="camera-gate-title"
+        >
+          <div className="w-full max-w-md rounded-xl border border-hairline bg-bone p-7 text-center shadow-xl">
+            <VideoCamera size={30} className="mx-auto mb-3 text-ink" />
+            <h1 id="camera-gate-title" className="text-xl font-medium text-ink">
+              Camera required to continue
+            </h1>
+            <p className="mt-2 text-sm text-muted">
+              {camera.status === "blocked"
+                ? camera.cameraError
+                : camera.status !== "active"
+                  ? "Starting camera monitoring. The assessment will unlock once the camera is ready."
+                  : "Keep one face clearly visible in the camera preview. The assessment stays locked until your face is detected."}
+            </p>
+            <div className="mt-6 flex justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setCameraRetryKey((key) => key + 1)}
+                className="rounded-md bg-ink px-5 py-2.5 text-sm text-ink-contrast hover:bg-ink-hover"
+              >
+                Retry Camera
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLeavingDeliberately(true);
+                  sessionStorage.removeItem(QUEUE_STORAGE_KEY);
+                  navigate("/skill-tests");
+                }}
+                className="rounded-md border border-hairline px-5 py-2.5 text-sm text-charcoal hover:bg-bone"
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        </div>
       </DashboardLayout>
     );
   }
@@ -265,7 +321,7 @@ export default function DynamicTestRun() {
 
   return (
     <DashboardLayout hideSidebar>
-      <video ref={camera.videoRef} muted playsInline className="fixed bottom-3 right-3 z-30 w-28 h-20 object-cover rounded-md border border-white/50 shadow-lg opacity-80" />
+      <video ref={camera.videoRef} autoPlay muted playsInline className="fixed bottom-3 right-3 z-30 w-28 h-20 object-cover rounded-md border border-white/50 shadow-lg opacity-80" />
       {camera.status === "blocked" && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 bg-pastel-red text-pastel-red-ink text-sm px-4 py-3 rounded-lg shadow-xl">
           {camera.cameraError}

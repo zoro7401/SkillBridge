@@ -47,7 +47,7 @@ function eyeGazeDirection(landmarks) {
   return null;
 }
 
-export default function useCameraProctoring({ active, onViolation }) {
+export default function useCameraProctoring({ active, onViolation, retryKey = 0 }) {
   const videoRef = useRef(null);
   const landmarkerRef = useRef(null);
   const streamRef = useRef(null);
@@ -58,6 +58,7 @@ export default function useCameraProctoring({ active, onViolation }) {
   const [status, setStatus] = useState("inactive");
   const [cameraError, setCameraError] = useState("");
   const [direction, setDirection] = useState(null);
+  const [faceDetected, setFaceDetected] = useState(false);
 
   onViolationRef.current = onViolation;
 
@@ -65,6 +66,7 @@ export default function useCameraProctoring({ active, onViolation }) {
     if (!active) {
       setStatus("inactive");
       setDirection(null);
+      setFaceDetected(false);
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
       animationRef.current = null;
       landmarkerRef.current?.close?.();
@@ -95,7 +97,10 @@ export default function useCameraProctoring({ active, onViolation }) {
 
     const monitor = () => {
       if (cancelled || !landmarkerRef.current || !videoRef.current || videoRef.current.readyState < 2) {
-        if (!cancelled) animationRef.current = requestAnimationFrame(monitor);
+        if (!cancelled) {
+          setFaceDetected(false);
+          animationRef.current = requestAnimationFrame(monitor);
+        }
         return;
       }
 
@@ -104,16 +109,19 @@ export default function useCameraProctoring({ active, onViolation }) {
       const faces = result.faceLandmarks || [];
 
       if (faces.length === 0) {
+        setFaceDetected(false);
         setDirection("missing");
         reportSustainedViolation("camera-missing", now);
         clearViolation("multiple-faces");
         clearViolation("eye-gaze");
       } else if (faces.length > 1) {
+        setFaceDetected(false);
         setDirection("multiple");
         reportSustainedViolation("multiple-faces", now);
         clearViolation("camera-missing");
         clearViolation("eye-gaze");
       } else {
+        setFaceDetected(true);
         const detectedDirection = eyeGazeDirection(faces[0]);
         setDirection(detectedDirection);
         clearViolation("camera-missing");
@@ -152,6 +160,15 @@ export default function useCameraProctoring({ active, onViolation }) {
           return;
         }
         streamRef.current = stream;
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack) {
+          videoTrack.onended = () => {
+            if (cancelled) return;
+            setFaceDetected(false);
+            setStatus("blocked");
+            setCameraError("The camera stream stopped. Reconnect your camera and retry.");
+          };
+        }
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
         const vision = await FilesetResolver.forVisionTasks(WASM_URL);
@@ -181,7 +198,7 @@ export default function useCameraProctoring({ active, onViolation }) {
       landmarkerRef.current = null;
       streamRef.current = null;
     };
-  }, [active]);
+  }, [active, retryKey]);
 
-  return { videoRef, status, cameraError, direction };
+  return { videoRef, status, cameraError, direction, faceDetected };
 }
