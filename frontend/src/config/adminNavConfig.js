@@ -4,3 +4,5 @@ export const adminNavItems = [
   { to: "/admin/skill-analytics", icon: "analytics", label: "Skill Analytics" },
   { to: "/admin/certificate-review", icon: "trust", label: "Certificate Review" },
 ];
+
+export const adminFooterNavItems = [{ to: "/admin/dashboard", icon: "user", label: "Profile" }];

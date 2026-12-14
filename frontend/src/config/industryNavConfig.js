@@ -8,4 +8,7 @@ export const industryNavItems = [
   { to: "/industry/skill-programs", icon: "school", label: "Skill Programs" },
 ];
 
-export const industryFooterNavItems = [{ to: "/industry/settings", icon: "settings", label: "Settings" }];
+export const industryFooterNavItems = [
+  { to: "/industry/profile", icon: "user", label: "Profile" },
+  { to: "/industry/settings", icon: "settings", label: "Settings" },
+];
