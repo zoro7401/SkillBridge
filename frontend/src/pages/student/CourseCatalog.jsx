@@ -4,7 +4,6 @@ import DashboardLayout from "../../components/layout/DashboardLayout";
 import LoadingState from "../../components/common/LoadingState";
 import EmptyState from "../../components/common/EmptyState";
 import { getCourses } from "../../services/coursesService";
-import { enrollInCourse, isEnrolled } from "../../services/enrollmentsService";
 import { MagnifyingGlass, Bank, Clock, ChartBar, GraduationCap } from "@phosphor-icons/react";
 
 const CATEGORY_OPTIONS = ["Data Science", "Material Engineering", "Quantum Computing", "Bioinformatics"];
@@ -24,7 +23,12 @@ function durationBucket(durationStr) {
   return "Extensive (8+ weeks)";
 }
 
-const PROVIDER_OPTIONS = ["Zurich Institute of Technology", "Global Research Consortium", "TechCorp Academy"];
+function getCourseTags(course) {
+  if (Array.isArray(course.tags)) return course.tags;
+  return Array.isArray(course.skills) ? course.skills : [];
+}
+
+const PROVIDER_OPTIONS = ["Udemy", "Zurich Institute of Technology", "Global Research Consortium", "TechCorp Academy"];
 
 const DEFAULT_FILTERS = {
   category: new Set(),
@@ -56,28 +60,12 @@ function FilterGroup({ title, options, checked, onToggle }) {
 export default function CourseCatalog() {
   const [courses, setCourses] = useState(undefined);
   const [search, setSearch] = useState("");
-  const [enrolledIds, setEnrolledIds] = useState(new Set());
-  const [enrollingId, setEnrollingId] = useState(null);
   const [pendingFilters, setPendingFilters] = useState(DEFAULT_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState(DEFAULT_FILTERS);
 
   useEffect(() => {
-    getCourses().then(async (list) => {
-      setCourses(list);
-      const flags = await Promise.all(list.map((c) => isEnrolled(c.id)));
-      setEnrolledIds(new Set(list.filter((_, i) => flags[i]).map((c) => c.id)));
-    });
+    getCourses().then(setCourses);
   }, []);
-
-  const handleEnroll = async (courseId) => {
-    setEnrollingId(courseId);
-    try {
-      await enrollInCourse(courseId);
-      setEnrolledIds((prev) => new Set(prev).add(courseId));
-    } finally {
-      setEnrollingId(null);
-    }
-  };
 
   const toggle = (group, value) => {
     setPendingFilters((prev) => {
@@ -96,14 +84,15 @@ export default function CourseCatalog() {
     if (!courses) return undefined;
     const q = search.trim().toLowerCase();
     return courses.filter((course) => {
+      const tags = getCourseTags(course);
       const searchOk =
         !q ||
         course.title.toLowerCase().includes(q) ||
         course.provider.toLowerCase().includes(q) ||
-        course.tags.some((t) => t.toLowerCase().includes(q));
+        tags.some((t) => t.toLowerCase().includes(q));
       const categoryOk =
         appliedFilters.category.size === 0 ||
-        [...appliedFilters.category].some((cat) => CATEGORY_KEYWORDS[cat].some((keyword) => course.tags.includes(keyword)));
+        [...appliedFilters.category].some((cat) => CATEGORY_KEYWORDS[cat].some((keyword) => tags.includes(keyword)));
       const durationOk = appliedFilters.duration.size === 0 || appliedFilters.duration.has(durationBucket(course.duration));
       const providerOk = appliedFilters.provider.size === 0 || appliedFilters.provider.has(course.provider);
       return searchOk && categoryOk && durationOk && providerOk;
@@ -185,7 +174,7 @@ export default function CourseCatalog() {
           {filteredCourses && filteredCourses.length > 0 && (
             <div className="bg-bone border border-hairline rounded-xl flex flex-col">
               {filteredCourses.map((course) => {
-                const enrolled = enrolledIds.has(course.id);
+                const tags = getCourseTags(course);
                 return (
                   <div
                     key={course.id}
@@ -205,7 +194,7 @@ export default function CourseCatalog() {
                         </span>
                       </div>
                       <div className="flex gap-2">
-                        {course.tags.map((tag) => (
+                        {tags.map((tag) => (
                           <span key={tag} className="bg-bone px-2 py-0.5 rounded text-xs text-charcoal">
                             {tag}
                           </span>
@@ -213,16 +202,20 @@ export default function CourseCatalog() {
                       </div>
                     </div>
                     <div className="flex-shrink-0 flex items-center gap-3">
-                      <Link to={`/courses/${course.id}`} className="text-ink text-sm hover:underline">
-                        View Details
-                      </Link>
-                      <button
-                        onClick={() => handleEnroll(course.id)}
-                        disabled={enrolled || enrollingId === course.id}
-                        className="bg-ink text-ink-contrast px-4 py-2 rounded-md text-sm hover:bg-ink-hover active:scale-[0.98] transition-all disabled:opacity-60"
-                      >
-                        {enrolled ? "Enrolled ✓" : enrollingId === course.id ? "Enrolling…" : "Enroll"}
-                      </button>
+                      {course.url ? (
+                        <a
+                          href={course.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-ink text-sm hover:underline"
+                        >
+                          View Details
+                        </a>
+                      ) : (
+                        <Link to={`/courses/${course.id}`} className="text-ink text-sm hover:underline">
+                          View Details
+                        </Link>
+                      )}
                     </div>
                   </div>
                 );

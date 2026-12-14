@@ -38,6 +38,17 @@ export default function CourseDetail() {
     }
   };
 
+  const overview = Array.isArray(course?.overview) && course.overview.length > 0
+    ? course.overview
+    : typeof course?.description === "string" && course.description.trim()
+      ? [course.description]
+      : [];
+  const skills = Array.isArray(course?.skillsAcquired) && course.skillsAcquired.length > 0
+    ? course.skillsAcquired
+    : Array.isArray(course?.skills)
+      ? course.skills
+      : [];
+
   return (
     <DashboardLayout>
       {course === undefined && <LoadingState label="Loading course…" />}
@@ -89,11 +100,11 @@ export default function CourseDetail() {
               </header>
 
               {/*Description*/}
-              {course.overview && (
+              {overview.length > 0 && (
                 <section>
                   <h2 className="text-lg font-medium text-ink mb-3">Course Overview</h2>
                   <div className="text-charcoal leading-relaxed flex flex-col gap-4">
-                    {course.overview.map((paragraph, i) => (
+                    {overview.map((paragraph, i) => (
                       <p key={i}>{paragraph}</p>
                     ))}
                   </div>
@@ -101,11 +112,11 @@ export default function CourseDetail() {
               )}
 
               {/*Skills*/}
-              {course.skillsAcquired && (
+              {skills.length > 0 && (
                 <section>
                   <h2 className="text-lg font-medium text-ink mb-3">Skills &amp; Competencies Acquired</h2>
                   <div className="flex flex-wrap gap-2">
-                    {course.skillsAcquired.map((skill) => (
+                    {skills.map((skill) => (
                       <span key={skill} className="px-3 py-1.5 rounded-md bg-bone text-sm text-charcoal">
                         {skill}
                       </span>
