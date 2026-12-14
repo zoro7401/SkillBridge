@@ -3,6 +3,11 @@ import { useEffect, useState, useRef } from "react";
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
+const getAuthHeaders = () => {
+  const token = localStorage.getItem("authToken");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
 const getSpeechRecognition = () =>
   typeof window !== "undefined"
     ? window.SpeechRecognition || window.webkitSpeechRecognition || null
@@ -32,6 +37,7 @@ export default function InterviewPrep() {
   const loadHistory = async () => {
     const res = await fetch(`${API_BASE_URL}/interview/history`, {
       credentials: "include",
+      headers: { ...getAuthHeaders() },
     });
     if (res.ok) {
       const data = await res.json();
@@ -44,9 +50,9 @@ export default function InterviewPrep() {
     async function init() {
       try {
         const [activeRes, resumesRes, historyRes] = await Promise.all([
-          fetch(`${API_BASE_URL}/interview/active`, { credentials: "include" }),
-          fetch(`${API_BASE_URL}/resume/list`, { credentials: "include" }),
-          fetch(`${API_BASE_URL}/interview/history`, { credentials: "include" }),
+          fetch(`${API_BASE_URL}/interview/active`, { credentials: "include", headers: { ...getAuthHeaders() } }),
+          fetch(`${API_BASE_URL}/resume/list`, { credentials: "include", headers: { ...getAuthHeaders() } }),
+          fetch(`${API_BASE_URL}/interview/history`, { credentials: "include", headers: { ...getAuthHeaders() } }),
         ]);
 
         if (resumesRes.ok) {
@@ -123,7 +129,7 @@ export default function InterviewPrep() {
       const res = await fetch(`${API_BASE_URL}/interview/start`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({
           resumeId: selectedResumeId,
           targetRole: targetRole.trim(),
@@ -150,7 +156,7 @@ export default function InterviewPrep() {
     const res = await fetch(`${API_BASE_URL}/interview/${session.id}/answer`, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
       body: JSON.stringify({
         questionId: currentQ.id,
         answerText: answerDraft.trim(),
@@ -197,6 +203,7 @@ export default function InterviewPrep() {
       const finRes = await fetch(`${API_BASE_URL}/interview/${session.id}/finish`, {
         method: "POST",
         credentials: "include",
+        headers: { ...getAuthHeaders() },
       });
       const finData = await finRes.json().catch(() => ({}));
       if (!finRes.ok) throw new Error(finData.error || "Failed to finish interview");
@@ -204,6 +211,7 @@ export default function InterviewPrep() {
       const scoreRes = await fetch(`${API_BASE_URL}/interview/${session.id}/score`, {
         method: "POST",
         credentials: "include",
+        headers: { ...getAuthHeaders() },
       });
       const scoreData = await scoreRes.json().catch(() => ({}));
       if (!scoreRes.ok) throw new Error(scoreData.error || "Failed to score interview");
@@ -223,6 +231,7 @@ export default function InterviewPrep() {
     try {
       const res = await fetch(`${API_BASE_URL}/interview/${sessionId}`, {
         credentials: "include",
+        headers: { ...getAuthHeaders() },
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to load session");
