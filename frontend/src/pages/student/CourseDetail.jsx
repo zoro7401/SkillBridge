@@ -148,10 +148,17 @@ export default function CourseDetail() {
                   <CheckCircle size={16} />
                   {enrolled ? "Enrolled ✓" : enrolling ? "Enrolling…" : "Enroll in Course"}
                 </button>
-                <button className="w-full text-ink text-sm py-2.5 px-4 rounded-md border border-hairline flex justify-center items-center gap-2 hover:bg-bone transition-colors">
-                  <DownloadSimple size={16} />
-                  Download Syllabus PDF
-                </button>
+                {course.url && (
+                  <a
+                    href={course.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full text-ink text-sm py-2.5 px-4 rounded-md border border-hairline flex justify-center items-center gap-2 hover:bg-bone transition-colors"
+                  >
+                    <DownloadSimple size={16} />
+                    View Course Syllabus
+                  </a>
+                )}
                 {(course.format || course.commitment || course.prerequisites) && (
                   <div className="mt-4 pt-4 border-t border-hairline flex flex-col gap-2">
                     {course.format && (

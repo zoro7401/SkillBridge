@@ -6,11 +6,27 @@ import EmptyState from "../../components/common/EmptyState";
 import { CheckCircle, XCircle } from "@phosphor-icons/react";
 import { getSkillTestResult } from "../../services/skillTestService";
 
+const configuredApiUrl = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+const normalizedApiUrl = configuredApiUrl.replace(/\/api(?:\/api)+$/i, "/api");
+const API_BASE_URL = normalizedApiUrl.endsWith("/api") ? normalizedApiUrl : `${normalizedApiUrl}/api`;
+
 export default function SkillTestResult() {
   const { testId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
   const [result, setResult] = useState(location.state?.result ?? undefined);
+  const [proctoring, setProctoring] = useState(null);
+
+  useEffect(() => {
+    const token = localStorage.getItem("authToken");
+    fetch(`${API_BASE_URL}/proctoring/summary/${testId}`, {
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((r) => r.json())
+      .then((res) => setProctoring(res?.summary || null))
+      .catch(() => {});
+  }, [testId]);
 
   useEffect(() => {
     if (result !== undefined) return;
@@ -56,6 +72,13 @@ export default function SkillTestResult() {
             <p className="text-xs uppercase tracking-wide text-muted mb-1">Score</p>
             <p className="font-editorial text-5xl text-ink tracking-tight">{scorePercent}%</p>
           </div>
+
+          {proctoring && (
+            <div className="mb-6 inline-flex items-center gap-2 px-3 py-1.5 rounded-md border border-hairline bg-surface text-xs text-charcoal">
+              <span>Integrity: <strong>{proctoring.integrityStatus}</strong></span>
+              <span className="text-muted">({proctoring.violationCount} alert{proctoring.violationCount === 1 ? "" : "s"})</span>
+            </div>
+          )}
 
           <div
             className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium uppercase tracking-wide mb-8 ${

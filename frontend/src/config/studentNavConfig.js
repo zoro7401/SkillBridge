@@ -9,4 +9,7 @@ export const studentNavItems = [
   { to: "/applications", icon: "description", label: "My Applications" },
 ];
 
-export const studentFooterNavItems = [{ to: "/settings", icon: "settings", label: "Settings" }];
+export const studentFooterNavItems = [
+  { to: "/portfolio", icon: "user", label: "Profile" },
+  { to: "/settings", icon: "settings", label: "Settings" },
+];
