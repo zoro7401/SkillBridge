@@ -37,7 +37,9 @@ npm run dev             # http://localhost:5000
 ```
 
 Run the SQL files in `backend/src/database/` against your Supabase project, in order:
-`schema.sql` → `assessments_schema.sql` → `full_migration_schema.sql` → `settings_schema.sql`.
+`schema.sql` → `assessments_schema.sql` → `courses_proctoring_migration.sql` → `full_migration_schema.sql` → `settings_schema.sql` → `onboarding_schema.sql` → `onboarding_interest_types_migration.sql`.
+
+To import B.Tech-relevant Udemy courses, obtain authorized Udemy API credentials, set `UDEMY_CLIENT_ID` and `UDEMY_CLIENT_SECRET` in `backend/.env`, then run `npm run scrape:udemy` from `backend/`. These credentials are backend-only; the all-sources refresh also imports Udemy courses when credentials are configured.
 
 ### Frontend
 

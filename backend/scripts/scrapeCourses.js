@@ -1,12 +1,14 @@
 import "dotenv/config";
-import { runCourseScraper } from "../src/services/courseScraper.js";
+import { runAllCourseScrapers } from "../src/services/courseScraper.js";
 
-runCourseScraper({ limit: 25 })
-  .then((result) => {
-    console.log("Scrape complete:", result);
-    process.exit(0);
+runAllCourseScrapers()
+  .then((summary) => {
+    console.log("Course scrape complete:", JSON.stringify(summary, null, 2));
+    if (summary.databaseError || summary.sources.some((source) => source.error)) {
+      process.exitCode = 1;
+    }
   })
-  .catch((err) => {
-    console.error("Scrape failed:", err);
-    process.exit(1);
+  .catch((error) => {
+    console.error("Course scrape failed:", error);
+    process.exitCode = 1;
   });

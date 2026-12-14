@@ -1,208 +1,183 @@
+import { createHash } from "node:crypto";
 import { supabase } from "../config/supabase.js";
+import { fetchCourses as fetchTavilyCourses } from "./courseSources/tavilySource.js";
+import { fetchCourses as fetchMicrosoftLearnCourses } from "./courseSources/microsoftLearnSource.js";
+import { fetchCourses as fetchFreeCodeCampCourses } from "./courseSources/freeCodeCampSource.js";
 
-const MS_LEARN_ROBOTS_URL = "https://learn.microsoft.com/robots.txt";
-const MS_LEARN_CATALOG_URL = "https://learn.microsoft.com/api/catalog/?type=learningPaths&locale=en-us";
-const USER_AGENT = "SkillBridge-CourseScraper/1.0";
+const SOURCES = [
+  { name: "Tavily", fetchCourses: fetchTavilyCourses },
+  { name: "Microsoft Learn", fetchCourses: fetchMicrosoftLearnCourses },
+  { name: "freeCodeCamp", fetchCourses: fetchFreeCodeCampCourses },
+];
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function cleanText(value, maxLength) {
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/\s+/g, " ").trim().slice(0, maxLength);
+  return cleaned || null;
+}
 
-async function isAllowedByRobots(robotsUrl, targetPath) {
+function parseHttpUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
   try {
-    const res = await fetch(robotsUrl, { headers: { "User-Agent": USER_AGENT } });
-    if (!res.ok) return true;
-    const text = await res.text();
-    const lines = text.split(/\r?\n/);
-    let inWildcard = false;
-    for (const raw of lines) {
-      const line = raw.trim();
-      if (!line || line.startsWith("#")) continue;
-      if (/^User-agent:\s*\*/i.test(line)) {
-        inWildcard = true;
-      } else if (/^User-agent:/i.test(line)) {
-        inWildcard = false;
-      } else if (inWildcard && /^Disallow:/i.test(line)) {
-        const disallowed = line.replace(/^Disallow:\s*/i, "").trim();
-        if (disallowed && targetPath.startsWith(disallowed)) {
-          return false;
-        }
-      }
-    }
-    return true;
+    const url = new URL(value.trim());
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (url.username || url.password) return null;
+    return url;
   } catch {
-    return true;
+    return null;
   }
 }
 
-function normalizeLearningPath(item) {
-  if (!item || !item.title || !item.url) return null;
-  const durationMinutes = Number(item.duration_in_minutes) || 0;
-  const hours = Math.max(1, Math.round(durationMinutes / 60));
-  const skills = Array.isArray(item.roles) && item.roles.length > 0
-    ? item.roles.slice(0, 6).map((r) => String(r))
-    : Array.isArray(item.products)
-      ? item.products.slice(0, 6).map((p) => String(p))
-      : [];
+export function normalizeCourse(item) {
+  if (!item || typeof item !== "object") return null;
+
+  const title = cleanText(item.title, 255);
+  const parsedUrl = parseHttpUrl(item.url);
+  if (!title || !parsedUrl) return null;
+
+  const url = parsedUrl.toString();
+  const provider = cleanText(item.provider, 100) || parsedUrl.hostname.replace(/^www\./i, "");
+  const skills = Array.isArray(item.skills)
+    ? [...new Set(item.skills.map((skill) => cleanText(skill, 80)).filter(Boolean))].slice(0, 12)
+    : [];
+  const ratingValue = item.rating === null || item.rating === undefined || item.rating === ""
+    ? null
+    : Number(item.rating);
+  const imageUrl = parseHttpUrl(item.image);
+  const id = `course-${createHash("sha256").update(url).digest("hex").slice(0, 32)}`;
 
   return {
-    id: `mslearn-${String(item.uid || item.title).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48)}`,
-    title: String(item.title).trim(),
-    provider: "Microsoft Learn",
-    url: String(item.url).trim(),
-    description: item.summary ? String(item.summary).trim() : null,
+    id,
+    title,
+    provider,
+    url,
+    description: cleanText(item.description, 500),
     skills,
-    level: Array.isArray(item.levels) && item.levels[0] ? String(item.levels[0]) : "Beginner",
-    duration: durationMinutes > 0 ? `${hours}h` : null,
-    price: "Free",
-    rating: null,
-    image: item.icon_url ? String(item.icon_url).trim() : null,
+    level: cleanText(item.level, 80),
+    duration: cleanText(item.duration, 80),
+    price: cleanText(item.price, 80),
+    rating: Number.isFinite(ratingValue) && ratingValue >= 0 && ratingValue <= 5 ? ratingValue : null,
+    image: imageUrl ? imageUrl.toString() : null,
     scraped_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
 }
 
-export async function runCourseScraper({ limit = 25 } = {}) {
-  console.log("[CourseScraper] Checking robots.txt...");
-  const allowed = await isAllowedByRobots(MS_LEARN_ROBOTS_URL, "/api/catalog/");
-  if (!allowed) {
-    console.warn("[CourseScraper] Disallowed by robots.txt. Aborting.");
-    return { inserted: 0, skipped: 0, error: "Disallowed by robots.txt" };
-  }
-
-  await sleep(500);
-
-  let payload;
-  try {
-    console.log("[CourseScraper] Fetching Microsoft Learn catalog...");
-    const res = await fetch(MS_LEARN_CATALOG_URL, { headers: { "User-Agent": USER_AGENT } });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    payload = await res.json();
-  } catch (err) {
-    console.error("[CourseScraper] Failed to fetch catalog:", err.message);
-    return { inserted: 0, skipped: 0, error: err.message };
-  }
-
-  const rawItems = Array.isArray(payload?.learningPaths) ? payload.learningPaths.slice(0, limit) : [];
-  const records = [];
-  let skipped = 0;
-
-  for (const item of rawItems) {
-    const normalized = normalizeLearningPath(item);
-    if (normalized) {
-      records.push(normalized);
-    } else {
-      skipped += 1;
-    }
-  }
-
-  if (records.length === 0) {
-    console.warn("[CourseScraper] No valid course records found.");
-    return { inserted: 0, skipped };
-  }
-
-  const { data, error } = await supabase
-    .from("courses")
-    .upsert(records, { onConflict: "url" })
-    .select("id");
-
-  if (error) {
-    console.error("[CourseScraper] Supabase upsert failed:", error.message);
-    return { inserted: 0, skipped, error: error.message };
-  }
-
-  const inserted = data?.length ?? records.length;
-  console.log(`[CourseScraper] Upserted ${inserted} Microsoft Learn courses (skipped ${skipped}).`);
-  return { source: "Microsoft Learn", inserted, skipped };
+function createSourceStats(name) {
+  return {
+    source: name,
+    resultsReturned: 0,
+    inserted: 0,
+    updated: 0,
+    skippedInvalid: 0,
+    skippedDuplicate: 0,
+    skipped: 0,
+  };
 }
 
-const FCC_ROBOTS_URL = "https://www.freecodecamp.org/robots.txt";
-const FCC_RSS_URL = "https://www.freecodecamp.org/news/rss/";
-
-function extractTag(xml, tag) {
-  const match = xml.match(new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/${tag}>`, "i"));
-  return match ? match[1].trim() : "";
-}
-
-export async function runFreeCodeCampScraper({ limit = 20 } = {}) {
-  console.log("[CourseScraper] Checking freeCodeCamp robots.txt...");
-  const allowed = await isAllowedByRobots(FCC_ROBOTS_URL, "/news/rss/");
-  if (!allowed) {
-    console.warn("[CourseScraper] freeCodeCamp disallowed by robots.txt.");
-    return { source: "freeCodeCamp", inserted: 0, skipped: 0, error: "Disallowed by robots.txt" };
-  }
-
-  await sleep(500);
-
-  let xml;
-  try {
-    console.log("[CourseScraper] Fetching freeCodeCamp RSS...");
-    const res = await fetch(FCC_RSS_URL, { headers: { "User-Agent": USER_AGENT } });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    xml = await res.text();
-  } catch (err) {
-    console.error("[CourseScraper] Failed to fetch freeCodeCamp RSS:", err.message);
-    return { source: "freeCodeCamp", inserted: 0, skipped: 0, error: err.message };
-  }
-
-  const items = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
-  const records = [];
-  let skipped = 0;
-
-  for (const itemXml of items.slice(0, limit)) {
-    const title = extractTag(itemXml, "title");
-    const url = extractTag(itemXml, "link");
-    const description = extractTag(itemXml, "description").replace(/<[^>]+>/g, "").slice(0, 300);
-    if (!title || !url) {
-      skipped += 1;
-      continue;
-    }
-
-    records.push({
-      id: `fcc-${Buffer.from(url).toString("base64url").slice(0, 24)}`,
-      title,
-      provider: "freeCodeCamp",
-      url,
-      description: description || null,
-      skills: ["Programming", "Web Development"],
-      level: "Beginner",
-      duration: "Self-paced",
-      price: "Free",
-      rating: null,
-      image: null,
-      scraped_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    });
-  }
-
-  if (records.length === 0) {
-    return { source: "freeCodeCamp", inserted: 0, skipped };
-  }
-
-  const { data, error } = await supabase
-    .from("courses")
-    .upsert(records, { onConflict: "url" })
-    .select("id");
-
-  if (error) {
-    console.error("[CourseScraper] freeCodeCamp upsert failed:", error.message);
-    return { source: "freeCodeCamp", inserted: 0, skipped, error: error.message };
-  }
-
-  const inserted = data?.length ?? records.length;
-  console.log(`[CourseScraper] Upserted ${inserted} freeCodeCamp courses (skipped ${skipped}).`);
-  return { source: "freeCodeCamp", inserted, skipped };
-}
-
-export async function runAllCourseScrapers({ limit = 20 } = {}) {
-  const results = await Promise.allSettled([
-    runCourseScraper({ limit }),
-    runFreeCodeCampScraper({ limit }),
-  ]);
-
-  return results.map((res, idx) =>
-    res.status === "fulfilled"
-      ? res.value
-      : { source: idx === 0 ? "Microsoft Learn" : "freeCodeCamp", inserted: 0, error: res.reason?.message || "Unknown error" }
+function summarizeSources(sourceRuns) {
+  const sources = sourceRuns.map(({ stats }) => ({
+    ...stats,
+    skipped: stats.skippedInvalid + stats.skippedDuplicate,
+  }));
+  const totals = sources.reduce(
+    (sum, source) => ({
+      resultsReturned: sum.resultsReturned + source.resultsReturned,
+      inserted: sum.inserted + source.inserted,
+      updated: sum.updated + source.updated,
+      skippedInvalid: sum.skippedInvalid + source.skippedInvalid,
+      skippedDuplicate: sum.skippedDuplicate + source.skippedDuplicate,
+    }),
+    { resultsReturned: 0, inserted: 0, updated: 0, skippedInvalid: 0, skippedDuplicate: 0 }
   );
+  totals.skipped = totals.skippedInvalid + totals.skippedDuplicate;
+
+  return {
+    sources,
+    totals,
+    tavilyResultsReturned: sources.find((source) => source.source === "Tavily")?.resultsReturned ?? 0,
+  };
+}
+
+async function saveFetchedCourses(sourceRuns) {
+  const coursesByUrl = new Map();
+  for (const { stats, candidates } of sourceRuns) {
+    for (const candidate of candidates) {
+      const course = normalizeCourse(candidate);
+      if (!course) {
+        stats.skippedInvalid += 1;
+        continue;
+      }
+      if (coursesByUrl.has(course.url)) {
+        stats.skippedDuplicate += 1;
+        continue;
+      }
+      coursesByUrl.set(course.url, { course, stats });
+    }
+  }
+
+  const entries = [...coursesByUrl.values()];
+  if (entries.length === 0) return summarizeSources(sourceRuns);
+
+  const urls = entries.map(({ course }) => course.url);
+  const { data: existingCourses, error: lookupError } = await supabase
+    .from("courses")
+    .select("id, url")
+    .in("url", urls);
+
+  if (lookupError) {
+    const databaseError = `Could not check existing courses: ${lookupError.message}`;
+    console.error(`[CourseScraper] ${databaseError}`);
+    return { ...summarizeSources(sourceRuns), databaseError };
+  }
+
+  const existingByUrl = new Map((existingCourses || []).map((course) => [course.url, course.id]));
+  const records = entries.map(({ course }) => ({
+    ...course,
+    id: existingByUrl.get(course.url) || course.id,
+  }));
+
+  const { error: upsertError } = await supabase
+    .from("courses")
+    .upsert(records, { onConflict: "url" });
+
+  if (upsertError) {
+    const databaseError = `Could not save courses: ${upsertError.message}`;
+    console.error(`[CourseScraper] ${databaseError}`);
+    return { ...summarizeSources(sourceRuns), databaseError };
+  }
+
+  for (const { course, stats } of entries) {
+    if (existingByUrl.has(course.url)) {
+      stats.updated += 1;
+    } else {
+      stats.inserted += 1;
+    }
+  }
+
+  return summarizeSources(sourceRuns);
+}
+
+export async function runAllCourseScrapers() {
+  const sourceRuns = await Promise.all(
+    SOURCES.map(async ({ name, fetchCourses }) => {
+      const stats = createSourceStats(name);
+      try {
+        const candidates = await fetchCourses();
+        if (!Array.isArray(candidates)) {
+          throw new Error("Source fetchCourses() must return an array.");
+        }
+        stats.resultsReturned = candidates.length;
+        return { stats, candidates };
+      } catch (error) {
+        stats.error = error.message || "Unknown source error";
+        console.error(`[CourseScraper:${name}] Failed; continuing with other sources: ${stats.error}`);
+        return { stats, candidates: [] };
+      }
+    })
+  );
+
+  const summary = await saveFetchedCourses(sourceRuns);
+  console.log("[CourseScraper] Run summary:", JSON.stringify(summary));
+  return summary;
 }

@@ -229,9 +229,10 @@ export const refreshAllCourses = async (req, res) => {
     }
 
     lastRefreshAt = now;
-    const results = await runAllCourseScrapers({ limit: 20 });
-    return res.json({ refreshedAt: new Date(now).toISOString(), results });
+    const summary = await runAllCourseScrapers();
+    return res.json({ refreshedAt: new Date(now).toISOString(), ...summary });
   } catch (err) {
+    console.error("[Courses] Failed to refresh course sources:", err.message);
     return res.status(500).json({ error: "Failed to refresh courses" });
   }
 };
