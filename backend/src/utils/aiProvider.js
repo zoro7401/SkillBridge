@@ -3,8 +3,18 @@ const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GROQ_MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 const OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions";
-const OPENROUTER_MODEL =
-  process.env.OPENROUTER_MODEL || "nvidia/nemotron-3-super-120b-a12b:free";
+const DEFAULT_OPENROUTER_MODELS = [
+  "openrouter/free",
+  "meta-llama/llama-3.3-70b-instruct:free",
+  "google/gemma-3-27b-it:free",
+];
+const envOpenRouterModels = (process.env.OPENROUTER_MODELS || process.env.OPENROUTER_MODEL || "")
+  .split(",")
+  .map((m) => m.trim())
+  .filter(Boolean);
+const OPENROUTER_MODELS = Array.from(
+  new Set([...envOpenRouterModels, ...DEFAULT_OPENROUTER_MODELS])
+);
 
 async function callGemini(systemPrompt, userPrompt) {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -78,14 +88,14 @@ export async function generateAIText(systemPrompt, userPrompt) {
         systemPrompt,
         userPrompt
       ),
-    () =>
+    ...OPENROUTER_MODELS.map((model) => () =>
       callOpenAICompat(
         OPENROUTER_API_URL,
         process.env.OPENROUTER_API_KEY,
-        OPENROUTER_MODEL,
+        model,
         systemPrompt,
         userPrompt
-      ),
+      )),
   ];
 
   let lastError = null;
