@@ -13,6 +13,9 @@ import industryRoutes from "./routes/industryRoutes.js";
 import onboardingRoutes from "./routes/onboardingRoutes.js";
 import coursesRoutes from "./routes/coursesRoutes.js";
 import proctoringRoutes from "./routes/proctoringRoutes.js";
+import resumeRoutes from "./routes/resumeRoutes.js";
+import interviewRoutes from "./routes/interviewRoutes.js";
+import skillsRoutes from "./routes/skillsRoutes.js";
 
 dotenv.config();
 
@@ -64,6 +67,9 @@ app.use("/api/industry", industryRoutes);
 app.use("/api/onboarding", onboardingRoutes);
 app.use("/api/courses", coursesRoutes);
 app.use("/api/proctoring", proctoringRoutes);
+app.use("/api/resume", resumeRoutes);
+app.use("/api/interview", interviewRoutes);
+app.use("/api/skills", skillsRoutes);
 
 // 404 handler
 app.use((req, res) => {

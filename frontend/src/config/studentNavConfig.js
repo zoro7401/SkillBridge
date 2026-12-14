@@ -4,7 +4,8 @@ export const studentNavItems = [
   { to: "/skill-tests", icon: "quiz", label: "Assessments" },
   { to: "/skills", icon: "school", label: "My Skills" },
   { to: "/skill-gap", icon: "quiz", label: "Skill Gap" },
-  { to: "/ai-advisor", icon: "sparkle", label: "AI Advisor" },
+  { to: "/resume-analyzer", icon: "description", label: "Resume Analyzer" },
+  { to: "/interview-prep", icon: "sparkle", label: "Interview Prep" },
   { to: "/internships", icon: "work", label: "Internships/Jobs" },
   { to: "/applications", icon: "description", label: "My Applications" },
 ];

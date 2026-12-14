@@ -32,7 +32,8 @@ import DynamicTestSummary from "./pages/student/DynamicTestSummary.jsx";
 import MySkills from "./pages/student/MySkills.jsx";
 import SkillGap from "./pages/student/SkillGap.jsx";
 import CareerPath from "./pages/student/CareerPath.jsx";
-import AICareerAdvisor from "./pages/student/AICareerAdvisor.jsx";
+import ResumeAnalyzer from "./pages/student/ResumeAnalyzer.jsx";
+import InterviewPrep from "./pages/student/InterviewPrep.jsx";
 import SkillProfileGapReport from "./pages/student/SkillProfileGapReport.jsx";
 import SkillProfileGraph from "./pages/student/SkillProfileGraph.jsx";
 import RecommendedLearningPaths from "./pages/student/RecommendedLearningPaths.jsx";
@@ -277,11 +278,21 @@ function App() {
             }
           />
           <Route
-            path="/ai-advisor"
+            path="/resume-analyzer"
             element={
               <ProtectedRoute allowedRoles={STUDENT_ROLES}>
                 <StudentOnboardingGate>
-                  <AICareerAdvisor />
+                  <ResumeAnalyzer />
+                </StudentOnboardingGate>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/interview-prep"
+            element={
+              <ProtectedRoute allowedRoles={STUDENT_ROLES}>
+                <StudentOnboardingGate>
+                  <InterviewPrep />
                 </StudentOnboardingGate>
               </ProtectedRoute>
             }
