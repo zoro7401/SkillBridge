@@ -3,6 +3,11 @@ import { useState, useRef } from "react";
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
+const getAuthHeaders = () => {
+  const token = localStorage.getItem("authToken");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
 const SECTION_LABELS = {
   format: "Format & Readability",
   keywords: "Keywords & Skills",
@@ -44,6 +49,7 @@ export default function ResumeAnalyzer() {
       const uploadRes = await fetch(`${API_BASE_URL}/resume/upload`, {
         method: "POST",
         credentials: "include",
+        headers: { ...getAuthHeaders() },
         body: formData,
       });
       const uploadData = await uploadRes.json().catch(() => ({}));
@@ -55,7 +61,7 @@ export default function ResumeAnalyzer() {
       const analyzeRes = await fetch(`${API_BASE_URL}/resume/analyze`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ resumeId: uploadData.resumeId }),
       });
       const analyzeData = await analyzeRes.json().catch(() => ({}));

@@ -6,7 +6,7 @@ import { resolveUserId } from "../utils/resolveUserId.js";
 import { generateAIText } from "../utils/aiProvider.js";
 
 const require = createRequire(import.meta.url);
-const pdfParse = require("pdf-parse");
+const { PDFParse } = require("pdf-parse");
 
 const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
@@ -38,7 +38,8 @@ export const uploadResume = async (req, res) => {
     // Parse text before uploading so scanned/empty files are rejected early
     let parsedText = "";
     if (ext === ".pdf") {
-      const pdfData = await pdfParse(req.file.buffer);
+      const parser = new PDFParse({ data: req.file.buffer });
+      const pdfData = await parser.getText();
       parsedText = (pdfData.text || "").trim();
     } else if (ext === ".docx") {
       const docxResult = await mammoth.extractRawText({ buffer: req.file.buffer });
@@ -134,14 +135,21 @@ function extractJsonObject(raw) {
 
 function validateAnalysisSchema(data) {
   if (!data || typeof data !== "object") throw new Error("Invalid analysis object");
-  if (!Array.isArray(data.skills)) throw new Error("Missing skills array");
-  if (!Array.isArray(data.education)) throw new Error("Missing education array");
-  if (!Array.isArray(data.experience)) throw new Error("Missing experience array");
-  if (!Array.isArray(data.projects)) throw new Error("Missing projects array");
-  if (!Array.isArray(data.suggestions)) throw new Error("Missing suggestions array");
+  if (!Array.isArray(data.skills)) data.skills = [];
+  if (!Array.isArray(data.education)) data.education = [];
+  if (!Array.isArray(data.experience)) data.experience = [];
+  if (!Array.isArray(data.projects)) data.projects = [];
+  if (!Array.isArray(data.suggestions)) data.suggestions = [];
 
-  const isScore = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100;
-  if (!isScore(data.overall_score)) throw new Error("Invalid overall_score");
+  const toScore = (v) => {
+    const n = typeof v === "number" ? v : Number(v);
+    if (!Number.isFinite(n)) return null;
+    return Math.max(0, Math.min(100, Math.round(n)));
+  };
+
+  const overall = toScore(data.overall_score);
+  if (overall === null) throw new Error("Invalid overall_score");
+  data.overall_score = overall;
 
   const sections = ["format", "keywords", "impact", "completeness"];
   if (!data.section_scores || typeof data.section_scores !== "object") {
@@ -149,9 +157,11 @@ function validateAnalysisSchema(data) {
   }
   for (const key of sections) {
     const sec = data.section_scores[key];
-    if (!sec || !isScore(sec.score) || typeof sec.reason !== "string" || !sec.reason.trim()) {
+    const s = sec ? toScore(sec.score) : null;
+    if (s === null || typeof sec.reason !== "string" || !sec.reason.trim()) {
       throw new Error(`Invalid section_scores.${key}`);
     }
+    sec.score = s;
   }
   return data;
 }

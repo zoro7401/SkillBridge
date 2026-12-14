@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { UserCircle, EnvelopeSimple, Bell } from "@phosphor-icons/react";
+import { Bell } from "@phosphor-icons/react";
 import Sidebar from "./Sidebar";
 import MessagesBar from "../common/MessagesBar";
 import AmbientBrandGlow from "../ui/ambient-brand-glow";
@@ -18,24 +18,6 @@ function TopRightLinks() {
   return (
     <div className="flex justify-end mb-6">
       <div className="inline-flex items-center gap-1.5 rounded-full p-1.5 shadow-lift" style={{ backgroundImage: WORDMARK_GRADIENT }}>
-        <Link
-          to="/portfolio"
-          className="icon-btn flex items-center justify-center w-9 h-9 bg-bone hover:bg-bone"
-          style={{ borderRadius: "9999px" }}
-          aria-label="Portfolio"
-          title="Portfolio"
-        >
-          <UserCircle size={18} weight="bold" color="#111111" />
-        </Link>
-        <Link
-          to="/messages"
-          className="icon-btn flex items-center justify-center w-9 h-9 bg-bone hover:bg-bone"
-          style={{ borderRadius: "9999px" }}
-          aria-label="Messages"
-          title="Messages"
-        >
-          <EnvelopeSimple size={18} weight="bold" color="#111111" />
-        </Link>
         <Link
           to="/notifications"
           className="icon-btn flex items-center justify-center w-9 h-9 bg-bone hover:bg-bone"

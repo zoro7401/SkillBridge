@@ -47,7 +47,7 @@ export default function MyApplications() {
           >
             {STATUS_FILTERS.map((s) => (
               <option key={s} value={s}>
-                {s === "All" ? "All Statuses" : s}
+                {s === "All" ? "All Status" : s}
               </option>
             ))}
           </select>

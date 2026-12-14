@@ -28,8 +28,6 @@ async function proctorPost(path, body) {
 }
 
 const DEFAULT_DURATION_SECONDS = 1800;
-// Switch between "flag" (allow test, log camera_denied) and "block" (require camera)
-const CAMERA_DENIAL_POLICY = "flag";
 const MAX_VIOLATIONS = 5;
 
 function formatTime(totalSeconds) {
@@ -43,6 +41,10 @@ export default function SkillTestStart() {
   const navigate = useNavigate();
   const [test, setTest] = useState(undefined);
   const [started, setStarted] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [cameraRequesting, setCameraRequesting] = useState(false);
+  const [cameraInitialized, setCameraInitialized] = useState(false);
+  const [cameraRetrying, setCameraRetrying] = useState(false);
   const [current, setCurrent] = useState(0);
   const [answers, setAnswers] = useState({});
   const [submitting, setSubmitting] = useState(false);
@@ -126,8 +128,7 @@ export default function SkillTestStart() {
     getSkillTestForAttempt(testId).then(setTest);
   }, [testId]);
 
-  const beginTest = () => {
-    document.documentElement.requestFullscreen?.().catch(() => {});
+  const beginTest = useCallback(() => {
     setStarted(true);
     const duration = (test?.durationMinutes || 30) * 60;
     setSecondsLeft(duration);
@@ -145,13 +146,39 @@ export default function SkillTestStart() {
         }
       })
       .catch(() => {});
+  }, [test?.durationMinutes, testId]);
+
+  const openCameraAndBeginTest = async () => {
+    if (starting) return;
+    setStarting(true);
+    setCameraRequesting(true);
+    document.documentElement.requestFullscreen?.().catch(() => {});
+    try {
+      const cameraReady = await startCamera();
+      if (cameraReady) setCameraInitialized(true);
+      else setStarting(false);
+    } finally {
+      setCameraRequesting(false);
+    }
+  };
+
+  const retryCamera = async () => {
+    if (cameraRetrying) return;
+    setCameraRetrying(true);
+    stopCamera();
+    try {
+      await startCamera();
+    } finally {
+      setCameraRetrying(false);
+    }
   };
 
   useEffect(() => {
-    if (started && !submitting) {
-      startCamera();
-    }
-  }, [started, submitting, startCamera]);
+    if (!starting || !cameraInitialized || !facePresent || started) return;
+    setStarting(false);
+    setCameraInitialized(false);
+    beginTest();
+  }, [beginTest, cameraInitialized, facePresent, started, starting]);
 
   // Face presence / multiple faces monitoring (require sustained 2.5s for no_face to avoid startup/blink false positives)
   useEffect(() => {
@@ -205,7 +232,7 @@ export default function SkillTestStart() {
 
   // Server-synced countdown timer
   useEffect(() => {
-    if (!started || submitting) return undefined;
+    if (!started || submitting || !facePresent || permissionStatus !== "granted") return undefined;
     const timer = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -217,7 +244,7 @@ export default function SkillTestStart() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [started, submitting, submitAssessment]);
+  }, [facePresent, permissionStatus, started, submitting, submitAssessment]);
 
   if (test === undefined) {
     return (
@@ -240,8 +267,46 @@ export default function SkillTestStart() {
     );
   }
 
+  if (started && (permissionStatus !== "granted" || !facePresent) && !submitting) {
+    return (
+      <DashboardLayout hideSidebar>
+        <video ref={videoRef} autoPlay muted playsInline className="fixed bottom-6 right-6 z-[60] w-48 aspect-video rounded-lg bg-ink object-cover shadow-xl" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/80 p-4" role="alertdialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-xl border border-hairline bg-bone p-7 text-center shadow-xl">
+            <VideoCamera size={30} className="mx-auto mb-3 text-ink" />
+            <h1 className="text-xl font-medium text-ink">Camera required to continue</h1>
+            <p className="mt-2 text-sm text-muted">
+              {cameraError ||
+                (permissionStatus !== "granted"
+                  ? "The camera is not available. Reconnect it to continue."
+                  : "Keep your face clearly visible in the camera preview. The assessment is locked until your face is detected.")}
+            </p>
+            <button
+              type="button"
+              onClick={retryCamera}
+              disabled={cameraRetrying}
+              className="mt-6 rounded-md bg-ink px-5 py-2.5 text-sm text-ink-contrast hover:bg-ink-hover disabled:opacity-50"
+            >
+              {cameraRetrying ? "Reconnecting camera…" : "Retry camera"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                stopCamera();
+                if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+                navigate("/skill-tests");
+              }}
+              className="mt-4 block w-full text-sm text-muted hover:text-ink"
+            >
+              Exit assessment
+            </button>
+          </div>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
   if (!started) {
-    const blocked = CAMERA_DENIAL_POLICY === "block" && permissionStatus === "denied";
     return (
       <DashboardLayout hideSidebar>
         <div className="max-w-xl mx-auto bg-bone border border-hairline rounded-xl p-8 space-y-5">
@@ -254,21 +319,34 @@ export default function SkillTestStart() {
           </p>
           {cameraError && (
             <p className="text-sm text-pastel-red-ink">
-              {cameraError} {CAMERA_DENIAL_POLICY === "flag" ? "(You may still proceed; this attempt will be flagged.)" : ""}
+              {cameraError}
+            </p>
+          )}
+          <video ref={videoRef} autoPlay muted playsInline className="w-full max-h-64 rounded-lg bg-ink object-cover" />
+          {starting && !cameraError && (
+            <p className="text-sm text-muted">
+              {cameraInitialized
+                ? "Keep your face clearly visible in the camera preview to continue."
+                : "Opening the camera and preparing proctoring…"}
             </p>
           )}
           <div className="flex items-center gap-3 pt-2">
             <button
               type="button"
-              onClick={beginTest}
-              disabled={blocked}
+              onClick={openCameraAndBeginTest}
+              disabled={starting}
               className="px-5 py-2.5 bg-ink text-ink-contrast rounded-md text-sm hover:bg-ink-hover disabled:opacity-50"
             >
-              Allow Camera & Start Assessment
+              {starting ? (cameraInitialized ? "Waiting for face…" : "Opening Camera…") : "Open Camera & Start Assessment"}
             </button>
             <button
               type="button"
-              onClick={() => navigate("/skill-tests")}
+              onClick={() => {
+                stopCamera();
+                if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+                navigate("/skill-tests");
+              }}
+              disabled={cameraRequesting}
               className="px-4 py-2.5 border border-hairline rounded-md text-sm text-charcoal hover:bg-surface"
             >
               Cancel
