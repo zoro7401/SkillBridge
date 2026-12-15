@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "description": "SkillBridge - Single command workspace to run frontend and backend together",
+  "author": "SkillBridge Team",
+  "license": "MIT",
   "scripts": {
     "dev": "concurrently -n \"BACKEND,FRONTEND\" -c \"magenta,cyan\" \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
     "start": "concurrently -n \"BACKEND,FRONTEND\" -c \"magenta,cyan\" \"npm --prefix backend start\" \"npm --prefix frontend preview\"",
