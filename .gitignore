@@ -3,13 +3,19 @@ node_modules/
 
 # Environment
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
-# Build output
+# Build & test output
 dist/
 build/
 .next/
+coverage/
+
+# Uploads & temporary files
+uploads/
+tmp/
+temp/
 
 # Logs
 *.log
