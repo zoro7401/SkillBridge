@@ -1,3 +1,4 @@
+# Render Blueprint for SkillBridge backend deployment
 services:
   - type: web
     name: sih-backend
@@ -6,7 +7,9 @@ services:
     plan: free
     buildCommand: npm install
     startCommand: npm start
+    # Health check endpoint exposed by backend/src/index.js
     healthCheckPath: /api/health
+    # Environment variables: secrets are synced in Render dashboard (sync: false)
     envVars:
       - key: NODE_ENV
         value: production
