@@ -62,7 +62,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 // POST /api/interview/start { resumeId, targetRole }
 export const startInterview = async (req, res) => {
+  const dbg = process.env.DEBUG_TIMING === "1";
+  const tTotal = performance.now();
   try {
+    const tDbRead = performance.now();
     const userId = await resolveUserId(req);
     if (!userId) return res.status(404).json({ error: "User not found" });
 
@@ -94,12 +97,40 @@ export const startInterview = async (req, res) => {
     const analysis = resumeRow.analysis_json || {};
     const resumeSkills = Array.isArray(analysis.skills) ? analysis.skills : [];
     const resumeSkillSet = new Set(resumeSkills.map((s) => String(s).trim().toLowerCase()));
+    const cleanRole = targetRole.trim();
 
-    const { data: matchingOpps } = await supabase
-      .from("opportunities")
-      .select("skills")
-      .eq("status", "Active")
-      .ilike("title", `%${targetRole.trim().replace(/[-_]/g, " ")}%`);
+    // Reuse existing in-progress session for same user + resume + targetRole if it already has questions
+    const [{ data: existingSession }, { data: matchingOpps }] = await Promise.all([
+      supabase
+        .from("interview_sessions")
+        .select("id, user_id, resume_id, target_role, status, created_at")
+        .eq("user_id", userId)
+        .eq("resume_id", resumeId)
+        .eq("target_role", cleanRole)
+        .eq("status", "in_progress")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("opportunities")
+        .select("skills")
+        .eq("status", "Active")
+        .ilike("title", `%${cleanRole.replace(/[-_]/g, " ")}%`),
+    ]);
+
+    if (existingSession) {
+      const { data: existingQuestions } = await supabase
+        .from("interview_answers")
+        .select("*")
+        .eq("session_id", existingSession.id)
+        .order("created_at", { ascending: true });
+      if (existingQuestions && existingQuestions.length > 0) {
+        if (dbg) {
+          console.log(`[TIMING][startInterview] reusedSession=true dbReads=${Math.round(performance.now() - tDbRead)}ms total=${Math.round(performance.now() - tTotal)}ms`);
+        }
+        return res.status(200).json({ session: existingSession, questions: existingQuestions });
+      }
+    }
 
     const missingSkills = [];
     const seenMissing = new Set();
@@ -115,27 +146,44 @@ export const startInterview = async (req, res) => {
       }
     }
 
+    // Compact summary instead of full analysis_json
+    const compactExperience = (Array.isArray(analysis.experience) ? analysis.experience : [])
+      .slice(0, 2)
+      .map((e) => `${e.role || ""} at ${e.company || ""}`.trim());
+    const compactProjects = (Array.isArray(analysis.projects) ? analysis.projects : [])
+      .slice(0, 2)
+      .map((p) => `${p.name || ""} (${(p.technologies || []).slice(0, 4).join(", ")})`.trim());
+
     const contextText = JSON.stringify({
-      targetRole: targetRole.trim(),
-      resumeSkills,
-      experience: analysis.experience || [],
-      projects: analysis.projects || [],
-      skillGaps: missingSkills.slice(0, 10),
+      targetRole: cleanRole,
+      skills: resumeSkills.slice(0, 15),
+      experience: compactExperience,
+      projects: compactProjects,
+      skillGaps: missingSkills.slice(0, 8),
     });
 
+    const dbReadMs = Math.round(performance.now() - tDbRead);
     let questions = null;
     let lastErr = null;
+    let llmMs = 0;
     for (let attempt = 0; attempt < 2; attempt++) {
       const prompt =
         attempt === 0
           ? `Candidate context:\n${contextText}`
           : `Return JSON only. No markdown fences or extra text.\n\nCandidate context:\n${contextText}`;
       try {
-        const raw = await generateAIText(INTERVIEW_SYSTEM_PROMPT, prompt);
+        const tLlm = performance.now();
+        const raw = await generateAIText(INTERVIEW_SYSTEM_PROMPT, prompt, {
+          maxTokens: 1500,
+          jsonMode: true,
+          fast: true,
+        });
+        llmMs += Math.round(performance.now() - tLlm);
         questions = validateQuestionsSchema(extractJsonObject(raw));
         break;
       } catch (err) {
         lastErr = err;
+        if (err?.status === 429) break;
       }
     }
 
@@ -146,6 +194,7 @@ export const startInterview = async (req, res) => {
       });
     }
 
+    const tInsert = performance.now();
     const { data: session, error: sessionErr } = await supabase
       .from("interview_sessions")
       .insert({
@@ -179,6 +228,10 @@ export const startInterview = async (req, res) => {
     if (qErr) {
       console.error("Insert interview questions error:", qErr);
       return res.status(500).json({ error: "Failed to save interview questions" });
+    }
+
+    if (dbg) {
+      console.log(`[TIMING][startInterview] dbReads=${dbReadMs}ms llm=${llmMs}ms inserts=${Math.round(performance.now() - tInsert)}ms total=${Math.round(performance.now() - tTotal)}ms`);
     }
 
     return res.status(201).json({ session, questions: insertedQuestions });
@@ -244,7 +297,7 @@ export const submitInterviewAnswer = async (req, res) => {
 
     const { data: session } = await supabase
       .from("interview_sessions")
-      .select("id, user_id, status")
+      .select("id, user_id, status, target_role")
       .eq("id", sessionId)
       .maybeSingle();
 
@@ -260,7 +313,7 @@ export const submitInterviewAnswer = async (req, res) => {
 
     const { data: updated, error: updateErr } = await supabase
       .from("interview_answers")
-      .update({ answer_text: answerText.trim() })
+      .update({ answer_text: answerText.trim(), score: null, feedback_json: null })
       .eq("id", questionId)
       .eq("session_id", sessionId)
       .select()
@@ -273,6 +326,18 @@ export const submitInterviewAnswer = async (req, res) => {
     if (!updated) {
       return res.status(404).json({ error: "Question not found in session" });
     }
+
+    // Background non-blocking pre-score so Finish & Score is near-instant
+    scoreSingleAnswer(updated, session.target_role)
+      .then(async (feedback) => {
+        if (!feedback) return;
+        await supabase
+          .from("interview_answers")
+          .update({ score: Math.round(feedback.overall), feedback_json: feedback })
+          .eq("id", updated.id)
+          .is("score", null);
+      })
+      .catch(() => {});
 
     return res.status(200).json({ answer: updated });
   } catch (error) {
@@ -321,6 +386,7 @@ export const getInterviewSession = async (req, res) => {
     if (!UUID_RE.test(String(sessionId))) {
       return res.status(400).json({ error: "Invalid sessionId" });
     }
+    const tInsert = performance.now();
     const { data: session, error: sessionErr } = await supabase
       .from("interview_sessions")
       .select("*")
@@ -372,8 +438,23 @@ Evaluate the candidate's answer to the interview question and return ONLY a vali
 
 Rules:
 - All scores (clarity, correctness, structure, depth, overall) must be numbers from 0 to 10.
-- model_answer must be a concise, strong example answer.
-- tips must be an array of 1-3 actionable improvement tips.`;
+- model_answer must be a brief 1-2 sentence example answer.
+- tips must be an array of 1-2 short actionable tips.`;
+
+const BATCH_SCORE_SYSTEM_PROMPT = `You are an expert technical & HR interview evaluator.
+Evaluate all candidate answers below and return ONLY a valid JSON object matching this exact schema:
+{
+  "results": [
+    {
+      "id": "string (exact question id from input)",
+      "scores": { "clarity": 0, "correctness": 0, "structure": 0, "depth": 0 },
+      "overall": 0,
+      "model_answer": "string (brief 1-2 sentence example answer)",
+      "tips": ["string (1-2 short tips)"]
+    }
+  ]
+}
+All scores must be numbers 0-10. Return one entry per input item with its exact id.`;
 
 function validateScoreSchema(data) {
   if (!data || typeof data !== "object") throw new Error("Invalid score object");
@@ -390,18 +471,50 @@ function validateScoreSchema(data) {
   return data;
 }
 
+async function scoreSingleAnswer(item, targetRole) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const prompt =
+      attempt === 0
+        ? `Role: ${targetRole}\nQuestion (${item.question_type}, ${item.difficulty}): ${item.question_text}\nCandidate Answer: ${item.answer_text}`
+        : `Return JSON only. No markdown fences or extra text.\n\nRole: ${targetRole}\nQuestion: ${item.question_text}\nCandidate Answer: ${item.answer_text}`;
+    try {
+      const raw = await generateAIText(SCORE_SYSTEM_PROMPT, prompt, {
+        maxTokens: 400,
+        jsonMode: true,
+        fast: true,
+      });
+      return validateScoreSchema(extractJsonObject(raw));
+    } catch (err) {
+      lastErr = err;
+      if (err?.status === 429) break;
+    }
+  }
+  throw lastErr || new Error("Failed to score answer");
+}
+
 // POST /api/interview/:sessionId/score
 export const scoreInterview = async (req, res) => {
+  const dbg = process.env.DEBUG_TIMING === "1";
+  const tTotal = performance.now();
   try {
+    const tDbRead = performance.now();
     const userId = await resolveUserId(req);
     if (!userId) return res.status(404).json({ error: "User not found" });
 
     const { sessionId } = req.params;
-    const { data: session, error: sessionErr } = await supabase
-      .from("interview_sessions")
-      .select("id, user_id, target_role")
-      .eq("id", sessionId)
-      .maybeSingle();
+    const [{ data: session, error: sessionErr }, { data: answers, error: ansErr }] = await Promise.all([
+      supabase
+        .from("interview_sessions")
+        .select("id, user_id, target_role")
+        .eq("id", sessionId)
+        .maybeSingle(),
+      supabase
+        .from("interview_answers")
+        .select("*")
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: true }),
+    ]);
 
     if (sessionErr) {
       console.error("Score interview session fetch error:", sessionErr);
@@ -411,13 +524,6 @@ export const scoreInterview = async (req, res) => {
     if (session.user_id !== userId) {
       return res.status(403).json({ error: "Forbidden: you do not own this interview session" });
     }
-
-    const { data: answers, error: ansErr } = await supabase
-      .from("interview_answers")
-      .select("*")
-      .eq("session_id", sessionId)
-      .order("created_at", { ascending: true });
-
     if (ansErr) {
       console.error("Fetch answers for scoring error:", ansErr);
       return res.status(500).json({ error: "Failed to load interview answers" });
@@ -428,53 +534,114 @@ export const scoreInterview = async (req, res) => {
       return res.status(400).json({ error: "No answered questions to score." });
     }
 
-    const scoredAnswers = [];
-    for (const item of answers ?? []) {
-      if (!item.answer_text || !item.answer_text.trim()) {
-        scoredAnswers.push(item);
-        continue;
-      }
-      if (item.score !== null && item.feedback_json) {
-        scoredAnswers.push(item);
-        continue;
-      }
+    const toScore = nonBlank.filter((a) => a.score === null || !a.feedback_json);
+    const dbReadMs = Math.round(performance.now() - tDbRead);
+    let llmTotalMs = 0;
+    let dbWriteTotalMs = 0;
+    const feedbackById = new Map();
 
-      let feedback = null;
-      let lastErr = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const prompt =
-          attempt === 0
-            ? `Role: ${session.target_role}\nQuestion (${item.question_type}, ${item.difficulty}): ${item.question_text}\nCandidate Answer: ${item.answer_text}`
-            : `Return JSON only. No markdown fences or extra text.\n\nRole: ${session.target_role}\nQuestion: ${item.question_text}\nCandidate Answer: ${item.answer_text}`;
+    if (toScore.length > 0) {
+      const tLlm = performance.now();
+      let batchSucceeded = false;
+      if (toScore.length > 1) {
         try {
-          const raw = await generateAIText(SCORE_SYSTEM_PROMPT, prompt);
-          feedback = validateScoreSchema(extractJsonObject(raw));
-          break;
+          const batchPayload = toScore.map((item) => ({
+            id: item.id,
+            type: item.question_type,
+            difficulty: item.difficulty,
+            question: item.question_text,
+            answer: item.answer_text.slice(0, 1200),
+          }));
+          const raw = await generateAIText(
+            BATCH_SCORE_SYSTEM_PROMPT,
+            `Role: ${session.target_role}\nItems:\n${JSON.stringify(batchPayload)}`,
+            { maxTokens: Math.min(2400, 260 * toScore.length), jsonMode: true, fast: true }
+          );
+          const parsed = extractJsonObject(raw);
+          const results = Array.isArray(parsed?.results) ? parsed.results : [];
+          for (const r of results) {
+            if (r?.id && toScore.some((t) => t.id === r.id)) {
+              const valid = validateScoreSchema(r);
+              feedbackById.set(r.id, {
+                scores: valid.scores,
+                overall: valid.overall,
+                model_answer: valid.model_answer,
+                tips: valid.tips,
+              });
+            }
+          }
+          if (feedbackById.size === toScore.length) {
+            batchSucceeded = true;
+          }
         } catch (err) {
-          lastErr = err;
+          if (err?.status === 429) {
+            return res.status(429).json({
+              error: "AI service is currently busy (rate limit). Please try again in a moment.",
+            });
+          }
         }
       }
 
-      if (!feedback) {
-        if (lastErr?.status === 429) {
-          return res.status(429).json({
-            error: "AI service is currently busy (rate limit). Please try again in a moment.",
-          });
+      // Fallback: parallel scoring capped at 4 concurrent calls for any missing items
+      if (!batchSucceeded) {
+        const remaining = toScore.filter((item) => !feedbackById.has(item.id));
+        const CONCURRENCY = 4;
+        for (let i = 0; i < remaining.length; i += CONCURRENCY) {
+          const chunk = remaining.slice(i, i + CONCURRENCY);
+          try {
+            const chunkResults = await Promise.all(
+              chunk.map(async (item) => ({
+                id: item.id,
+                feedback: await scoreSingleAnswer(item, session.target_role),
+              }))
+            );
+            for (const { id, feedback } of chunkResults) {
+              feedbackById.set(id, feedback);
+            }
+          } catch (err) {
+            if (err?.status === 429) {
+              return res.status(429).json({
+                error: "AI service is currently busy (rate limit). Please try again in a moment.",
+              });
+            }
+            return res.status(502).json({
+              error: "AI failed to return valid scoring JSON. Please try again.",
+            });
+          }
         }
-        return res.status(502).json({
-          error: "AI failed to return valid scoring JSON. Please try again.",
-        });
       }
+      llmTotalMs = Math.round(performance.now() - tLlm);
+    }
 
-      const roundedScore = Math.round(feedback.overall);
-      const { data: updated } = await supabase
-        .from("interview_answers")
-        .update({ score: roundedScore, feedback_json: feedback })
-        .eq("id", item.id)
-        .select()
-        .single();
+    const tDbWrite = performance.now();
+    const updateEntries = Array.from(feedbackById.entries());
+    const updatedMap = new Map();
+    if (updateEntries.length > 0) {
+      const updatedRows = await Promise.all(
+        updateEntries.map(async ([id, feedback]) => {
+          const roundedScore = Math.round(feedback.overall);
+          const { data: updated } = await supabase
+            .from("interview_answers")
+            .update({ score: roundedScore, feedback_json: feedback })
+            .eq("id", id)
+            .select()
+            .single();
+          return { id, updated, roundedScore, feedback };
+        })
+      );
+      for (const row of updatedRows) {
+        updatedMap.set(row.id, row.updated || { score: row.roundedScore, feedback_json: row.feedback });
+      }
+    }
+    dbWriteTotalMs = Math.round(performance.now() - tDbWrite);
 
-      scoredAnswers.push(updated || { ...item, score: roundedScore, feedback_json: feedback });
+    const scoredAnswers = (answers ?? []).map((item) => {
+      const up = updatedMap.get(item.id);
+      return up ? { ...item, ...up } : item;
+    });
+
+    if (dbg) {
+      console.log(`[TIMING][scoreInterview] dbRead=${dbReadMs}ms llmTotal=${llmTotalMs}ms dbWriteTotal=${dbWriteTotalMs}ms toScore=${toScore.length}/${nonBlank.length} total=${Math.round(performance.now() - tTotal)}ms`);
     }
 
     return res.status(200).json({ sessionId, answers: scoredAnswers });

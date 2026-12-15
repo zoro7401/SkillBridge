@@ -46,8 +46,10 @@ export default function ResumeAnalyzer() {
     if (dropped) handleFileSelect(dropped);
   };
 
+  const isBusy = status === "uploading" || status === "analyzing";
+
   const handleAnalyze = async () => {
-    if (!file) return;
+    if (!file || isBusy) return;
     setError("");
     setResult(null);
 
@@ -90,7 +92,6 @@ export default function ResumeAnalyzer() {
   const analysis = result?.analysis;
   const roleGap = result?.roleGap;
   const missingTrending = result?.missingTrendingSkills ?? [];
-  const isBusy = status === "uploading" || status === "analyzing";
 
   return (
     <DashboardLayout>
@@ -158,13 +159,20 @@ export default function ResumeAnalyzer() {
       </section>
 
       {isBusy && (
-        <LoadingState
-          label={
-            status === "uploading"
-              ? "Uploading and parsing resume…"
-              : "Evaluating resume with AI…"
-          }
-        />
+        <div className="mb-8 space-y-4">
+          <LoadingState
+            label={
+              status === "uploading"
+                ? "Reading & parsing resume…"
+                : "Extracting skills & scoring resume…"
+            }
+          />
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 animate-pulse">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-24 rounded-xl bg-surface-muted border border-hairline" />
+            ))}
+          </div>
+        </div>
       )}
 
       {error && (

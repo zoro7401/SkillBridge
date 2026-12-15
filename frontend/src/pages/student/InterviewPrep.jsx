@@ -59,10 +59,9 @@ export default function InterviewPrep() {
     let active = true;
     async function init() {
       try {
-        const [activeRes, resumesRes, historyRes] = await Promise.all([
+        const [activeRes, resumesRes] = await Promise.all([
           fetch(`${API_BASE_URL}/interview/active`, { credentials: "include", headers: { ...getAuthHeaders() } }),
           fetch(`${API_BASE_URL}/resume/list`, { credentials: "include", headers: { ...getAuthHeaders() } }),
-          fetch(`${API_BASE_URL}/interview/history`, { credentials: "include", headers: { ...getAuthHeaders() } }),
         ]);
 
         if (resumesRes.ok) {
@@ -72,11 +71,6 @@ export default function InterviewPrep() {
             setResumes(list);
             if (list.length > 0) setSelectedResumeId(list[0].id);
           }
-        }
-
-        if (historyRes.ok) {
-          const hData = await historyRes.json();
-          if (active) setHistory(hData.sessions ?? []);
         }
 
         if (activeRes.ok) {
@@ -91,6 +85,14 @@ export default function InterviewPrep() {
             setAnswerDraft(qs[idx]?.answer_text || "");
           }
         }
+
+        // Prefetch history lazily without blocking initial render
+        fetch(`${API_BASE_URL}/interview/history`, { credentials: "include", headers: { ...getAuthHeaders() } })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((hData) => {
+            if (active && hData) setHistory(hData.sessions ?? []);
+          })
+          .catch(() => {});
       } catch (err) {
         if (active) setError(err.message || "Failed to load interview prep");
       } finally {
@@ -132,7 +134,7 @@ export default function InterviewPrep() {
 
   const handleStart = async (e) => {
     e.preventDefault();
-    if (!selectedResumeId || !targetRole.trim()) return;
+    if (submitting || !selectedResumeId || !targetRole.trim()) return;
     setError("");
     setSubmitting(true);
     try {
@@ -206,6 +208,7 @@ export default function InterviewPrep() {
   };
 
   const handleFinishAndScore = async () => {
+    if (submitting) return;
     setError("");
     setSubmitting(true);
     try {
@@ -254,7 +257,10 @@ export default function InterviewPrep() {
   if (loading) {
     return (
       <DashboardLayout>
-        <LoadingState label="Loading interview prep…" />
+        <div className="space-y-4">
+          <LoadingState label="Loading interview prep…" />
+          <div className="h-36 rounded-xl bg-surface-muted border border-hairline animate-pulse" />
+        </div>
       </DashboardLayout>
     );
   }

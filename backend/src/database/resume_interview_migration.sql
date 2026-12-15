@@ -134,3 +134,7 @@ create policy "Users can delete their own interview answers"
       where s.id = interview_answers.session_id and s.user_id = auth.uid()
     )
   );
+
+-- Performance indexes
+create index if not exists idx_resumes_user_id on public.resumes(user_id);
+create index if not exists idx_interview_sessions_user_created on public.interview_sessions(user_id, created_at desc);
